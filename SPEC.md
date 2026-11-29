@@ -130,3 +130,14 @@ CREATE TABLE IF NOT EXISTS collector_health_1m (
 * **Cadence:** Every 15 minutes (`PT15M`) via silent Windows Scheduled Task executing `scripts/watch_drive_15m.py` with `pythonw.exe`.
 * **Scope:** Dual-folder scanning across both `Delta_Options/1m_Unified_GHA/` and `Delta_Options/1m_Unified/`.
 * **Zero-Disk Engine:** Downloads newly detected Parquet files to `%TEMP%\delta_chain_monitor_tmp\`, executes in-memory DuckDB quality audit (total rows, distinct minutes, underlying breakdown, 0 duplicates, critical null checks), logs to `logs/drive_monitor.log` & `.jsonl`, updates `data/drive_monitor_state.json` on `PASS`, and immediately unlinks the local temporary file (`0 bytes` disk footprint). Drive files remain untouched.
+
+---
+
+## 6. Historical 1-Minute Backfill Architecture (Nov 17 – Nov 29, 2026)
+* **Source Dataset:** Legacy 5-second tick snapshots from `options_microstructure.db` (44,220,124 raw rows, 14.01 GB).
+* **Downsampling Method:** In-memory DuckDB partition filter (`QUALIFY ROW_NUMBER() OVER (PARTITION BY symbol, (timestamp_us // 60000000) ORDER BY timestamp_us DESC) = 1`) retaining the latest orderbook snapshot within each 60-second window.
+* **Storage Optimization:** Exported with ZSTD level 19 compression (`ORDER BY underlying, expiry_date, strike, timestamp_us`) yielding **4,636,136 total rows** at **51.4 bytes/row** (227.30 MB consolidated).
+* **Storage Location on Google Drive:** `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/`
+  - 13 daily partitioned files: `delta_1m_options_backfill_YYYYMMDD_IST.parquet`
+  - 1 consolidated master backfill: `delta_1m_options_backfill_20261117_20261129_IST.parquet`
+* **Integrity Gates:** Zero duplicate keys, valid Parquet footers, and full chronological continuity (`2026-11-17 15:49:31` -> `2026-11-29 17:16:38 IST`).

@@ -57,6 +57,16 @@
    - Registered silent Windows Scheduled Task `DeltaChainMonitor_15m` running every 15 minutes (`PT15M`) with `pythonw.exe` (`StartWhenAvailable: true`, on-battery execution enabled).
    - Initial live audit verified all 8 existing remote files with 100% `PASS` status.
 
+8. **14.01 GB Legacy DB Downsampled to 1-Minute ZSTD-19 Parquet & Termux Storage Reclaimed:**
+   - Downsampled all **44,220,124** raw 5-second tick snapshots from `options_microstructure.db` into **4,636,136** clean 1-minute intervals (1 row per symbol per minute via `timestamp_us // 60000000` windowing) across 13 days (`2026-11-17` to `2026-11-29`).
+   - Achieved **58.8x compression ratio** (from 14.01 GB raw SQLite down to **227.30 MB** consolidated ZSTD-19 Parquet, **51.4 bytes/row**).
+   - Exported both 13 daily partitioned files (`delta_1m_options_backfill_YYYYMMDD_IST.parquet`) and 1 master consolidated file (`delta_1m_options_backfill_20261117_20261129_IST.parquet`).
+   - DuckDB integrity verified: 0 duplicate `(symbol, minute)` keys, 0 corrupt footers, and continuous date range coverage (`2026-11-17 15:49:31` -> `2026-11-29 17:16:38 IST`).
+   - Uploaded to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/` and verified with `rclone check --one-way --size-only` (14 matching files, 0 differences).
+   - Reclaimed 14.01 GB disk space on Termux: `/data` storage freed from 59 GB used down to **46 GB used (59 GB available)**.
+   - Preserved all code, configs, and active daemons (`delta_1m_247` untouched and healthy).
+   - Cleaned temporary laptop staging `D:\00_WORKSPACE\_TEMP_DOWNSAMPLE\` (0 temporary bytes remaining).
+
 ---
 
 ### System Status: All Production Milestones Complete & Automated
