@@ -31,8 +31,9 @@
    - Verified live execution across consecutive 60s ticks (opts=1008, perps=4, err=0, RSS=37MB, 46GB disk free).
    - Cleaned up Termux crontab: commented out `cosmic_monitor` triggers to prevent duplicate collection.
 
-5. **GitHub Actions 4-Shift Automation & Secrets Verified:**
-   - Configured `.github/workflows/delta_1m_4shift_collector.yml` running across 4 strategic crypto/INR liquidity shifts (09:15, 14:00, 17:15, 20:00 IST).
+5. **GitHub Actions 4-Shift Dispatcher (Pure `workflow_dispatch`):**
+   - Configured `.github/workflows/delta_1m_4shift_collector.yml` with hardcoded `schedule: cron` removed to eliminate delayed runs or unwanted cloud overruns.
+   - Wired to pure `workflow_dispatch` accepting `duration_minutes` (default: 12) and `shift_name` inputs, aligning with Google Apps Script time-driven dispatchers.
    - Enforced 12-minute collection cap + timeout controls to maintain total monthly consumption at **1,680 minutes/month** (safely within the 2,000-minute private free tier).
    - Verified repository secrets: `RCLONE_CONFIG_B64`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
 

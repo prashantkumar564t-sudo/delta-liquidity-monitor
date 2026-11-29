@@ -111,3 +111,17 @@ CREATE TABLE IF NOT EXISTS collector_health_1m (
   - Raw uncompressed SQLite row payload: ~`260 bytes / row`
   - DuckDB ZSTD-19 Parquet payload: **`51.4 bytes / row`**
   - **Full Day 24/7 Options + Perp Ingestion:** $\approx \mathbf{72 \text{ MB to } 75 \text{ MB per day!}}$ (down from ~1.1 GB uncompressed SQLite/day).
+
+---
+
+## 5. Dual Execution Plane Architecture
+
+### A. Mobile Termux (Primary 24/7 Engine)
+* **Cadence:** Perpetual 60.0s drift-corrected continuous daemon (`delta_1m_247` in tmux).
+* **Storage Destination:** Local SQLite WAL (`data/telemetry_1m.db`) synced incrementally to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/` every 6 hours via Windows Scheduled Task (`Delta_Termux_1m_Parquet_Sync`).
+
+### B. GitHub Actions Cloud Shifts (Google Apps Script Driven)
+* **Trigger Mechanism:** Pure `workflow_dispatch` (hardcoded GitHub `schedule: cron` completely removed to prevent delays or untracked runner overruns).
+* **Dispatcher:** Google Apps Script (`POST /repos/prashantkumar564t-sudo/delta-liquidity-monitor/actions/workflows/delta_1m_4shift_collector.yml/dispatches`) passing `shift_name` and `duration_minutes`.
+* **Storage Destination:** `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` (isolated from Termux to prevent filename collisions).
+* **Budget Cap:** 12 minutes per shift = 14 min runner time × 4 shifts/day × 30 days = **1,680 minutes/month** (< 1,800 min/mo free-tier cap). Hard `timeout-minutes: 20`.
