@@ -126,4 +126,7 @@ CREATE TABLE IF NOT EXISTS collector_health_1m (
 * **Storage Destination:** `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` (isolated from Termux to prevent filename collisions).
 * **Extended Shift Coverage:** 5 hours (300 minutes) per shift × 4 shifts/day = **20 hours/day** of high-reliability cloud collection.
 * **Handover & Timeout Controls:** Hard `timeout-minutes: 350`, giving 300 minutes for 1m unified collection plus a 50-minute graceful window for DuckDB ZSTD-19 Parquet export, `rclone` Drive sync, and Telegram alerts before GitHub's 360-minute hard cutoff.
-* **Repository Quota:** Public repository with unlimited GitHub Actions runner minutes.
+### C. Automated Zero-Disk Google Drive Quality Auditor (`DeltaChainMonitor_15m`)
+* **Cadence:** Every 15 minutes (`PT15M`) via silent Windows Scheduled Task executing `scripts/watch_drive_15m.py` with `pythonw.exe`.
+* **Scope:** Dual-folder scanning across both `Delta_Options/1m_Unified_GHA/` and `Delta_Options/1m_Unified/`.
+* **Zero-Disk Engine:** Downloads newly detected Parquet files to `%TEMP%\delta_chain_monitor_tmp\`, executes in-memory DuckDB quality audit (total rows, distinct minutes, underlying breakdown, 0 duplicates, critical null checks), logs to `logs/drive_monitor.log` & `.jsonl`, updates `data/drive_monitor_state.json` on `PASS`, and immediately unlinks the local temporary file (`0 bytes` disk footprint). Drive files remain untouched.

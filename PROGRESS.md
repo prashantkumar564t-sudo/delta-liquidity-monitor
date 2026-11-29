@@ -48,9 +48,19 @@
    - Registered Windows Scheduled Task `Delta_Termux_1m_Parquet_Sync` running every 6 hours with `StartWhenAvailable: true`. Test-trigger verified with `LastTaskResult: 0`.
    - Google Drive quota verified: Total `5.0 TiB`, Used `5.94 GiB`, Free `4.994 TiB`.
 
+7. **Automated Zero-Disk Google Drive Quality Auditor (`DeltaChainMonitor_15m`):**
+   - Replicated the proven architecture from `delta-demo-chain-preserver`: `scripts/watch_drive_15m.py` and `scripts/check_drive_shifts.py`.
+   - Dual-folder monitoring: tracks both `1m_Unified_GHA/` (cloud shifts) and `1m_Unified/` (Termux syncs) via `rclone lsjson`.
+   - Temporary download to `%TEMP%\delta_chain_monitor_tmp\` with in-memory DuckDB validation (schema, row counts, distinct minutes, underlying splits, duplicate checks, and critical null checks).
+   - Immediate zero-disk cleanup: unlinks local temporary `.parquet` files and removes empty temp directory upon verification.
+   - Upgraded `scripts/sync_termux_to_drive.py` to auto-clean local `exports/*.parquet` files once verified identical on Drive.
+   - Registered silent Windows Scheduled Task `DeltaChainMonitor_15m` running every 15 minutes (`PT15M`) with `pythonw.exe` (`StartWhenAvailable: true`, on-battery execution enabled).
+   - Initial live audit verified all 8 existing remote files with 100% `PASS` status.
+
 ---
 
 ### System Status: All Production Milestones Complete & Automated
 - **Termux 24/7:** Active in tmux `delta_1m_247` (60s tick loop, opts=1008, perps=4, err=0).
-- **Windows Laptop:** Automatically syncing delta slices to Drive every 6 hours whenever connected to phone hotspot.
+- **Windows Laptop (Sync):** `Delta_Termux_1m_Parquet_Sync` automatically syncs Termux SQLite to Drive Parquet every 6 hours with local cleanup.
+- **Windows Laptop (Audit):** `DeltaChainMonitor_15m` automatically audits newly uploaded Drive files every 15 minutes with zero disk footprint.
 - **GitHub Actions:** Cloud 4-shift collector configured for 20h/day capture (4 × 5h shifts) via Google Apps Script.

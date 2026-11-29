@@ -278,10 +278,21 @@ src.close()
     save_state(state_path, state)
     logger.info(f"[OK] Watermark updated to {new_max_us} ({now_ist})")
 
-    # 8. Clean local staging slice
+    # 8. Clean local staging slice and verified local export batch files
     if local_slice_db.exists():
         local_slice_db.unlink()
-    logger.info("[OK] All temporary staging artifacts cleaned cleanly.")
+
+    # Automatically remove local export parquet files that are verified and synced to Drive
+    for meta in meta_list:
+        p_path = Path(meta["file_path"])
+        if p_path.exists():
+            try:
+                p_path.unlink()
+                logger.info(f"[OK] Cleaned verified local export: {p_path.name}")
+            except OSError as err:
+                logger.warning(f"Could not delete export file {p_path.name}: {err}")
+
+    logger.info("[OK] All temporary staging and export artifacts cleaned cleanly.")
 
     return True
 

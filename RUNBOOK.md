@@ -150,7 +150,49 @@ GitHub Actions `delta_1m_4shift_collector.yml` has no internal `schedule: cron` 
 
 ---
 
-## 6. Protected Services (Must Never Be Interrupted)
+## 6. Local 15-Minute Google Drive Watcher & Automated Audit (`DeltaChainMonitor_15m`)
+
+To independently monitor and verify Parquet files uploaded to Google Drive from both Termux (`1m_Unified/`) and GitHub Actions (`1m_Unified_GHA/`) with a **0-disk footprint**, a silent background watcher runs on Windows:
+
+### 6.1 Scripts & Log Locations:
+* **Watcher Entrypoint:** [`scripts/watch_drive_15m.py`](file:///D:/00_WORKSPACE/01_PROJECTS/crypto_quant/delta-liquidity-monitor/scripts/watch_drive_15m.py)
+* **Audit Engine:** [`scripts/check_drive_shifts.py`](file:///D:/00_WORKSPACE/01_PROJECTS/crypto_quant/delta-liquidity-monitor/scripts/check_drive_shifts.py)
+* **State Tracker:** `data/drive_monitor_state.json` (gitignored)
+* **Audit Logs:** `logs/drive_monitor.log` (human-readable) & `logs/drive_monitor.jsonl` (structured machine log)
+* **Watcher Log:** `logs/drive_watcher.log`
+* **Lock File:** `logs/watch_drive.lock` (stale-safe after 15 min)
+
+### 6.2 Manual CLI Commands:
+```powershell
+# Fast check (< 4s clean exit 0 if no new files)
+uv run python scripts/watch_drive_15m.py
+
+# Force full re-audit of all Google Drive files
+uv run python scripts/check_drive_shifts.py --force
+
+# Dry-run audit check (list pending files without downloading)
+uv run python scripts/check_drive_shifts.py --dry-run
+```
+
+### 6.3 Windows Scheduled Task (`DeltaChainMonitor_15m`):
+Runs silently every 15 minutes via `pythonw.exe` without console windows:
+```powershell
+# Inspect task status, last result, and next run time
+Get-ScheduledTask -TaskName "DeltaChainMonitor_15m" | Get-ScheduledTaskInfo
+
+# Trigger immediate manual run
+Start-ScheduledTask -TaskName "DeltaChainMonitor_15m"
+
+# View recent watcher log entries
+Get-Content "logs/drive_watcher.log" -Tail 20
+
+# View latest DuckDB data quality audit reports
+Get-Content "logs/drive_monitor.log" -Tail 40
+```
+
+---
+
+## 7. Protected Services (Must Never Be Interrupted)
 When maintaining Termux, ensure these essential services remain running:
 * **`sshd` (Port 8022):** Remote terminal access.
 * **`crond` (PID ~697):** Cron runner for market tasks.
