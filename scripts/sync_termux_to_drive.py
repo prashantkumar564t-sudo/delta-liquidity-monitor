@@ -52,12 +52,14 @@ def run_cmd(
     cmd: list[str], timeout: int = 120, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Execute shell command with captured output and timeout."""
+    creationflags = 0x08000000 if sys.platform == "win32" else 0
     return subprocess.run(
         cmd,
         capture_output=True,
         text=True,
         timeout=timeout,
         check=check,
+        creationflags=creationflags,
     )
 
 

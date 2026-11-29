@@ -34,6 +34,7 @@ DEFAULT_REMOTES = [
 ]
 
 MAX_LOCK_AGE_SEC = 900  # 15 minutes max lock age before treating as stale
+SUBPROCESS_FLAGS = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
 
 logger = logging.getLogger("watch_drive_15m")
 
@@ -150,6 +151,7 @@ def scan_remotes_for_new_files(
                 text=True,
                 timeout=timeout_sec,
                 check=False,
+                creationflags=SUBPROCESS_FLAGS,
             )
         except subprocess.TimeoutExpired:
             logger.warning("rclone lsjson timed out after %ds for [%s]; skipping.", timeout_sec, tag)
@@ -197,7 +199,7 @@ def run_watcher() -> int:
         )
 
         cmd = [sys.executable, str(CHECKER_SCRIPT)]
-        proc = subprocess.run(cmd, check=False)
+        proc = subprocess.run(cmd, check=False, creationflags=SUBPROCESS_FLAGS)
         logger.info("check_drive_shifts.py finished with return code %d.", proc.returncode)
         return proc.returncode
 

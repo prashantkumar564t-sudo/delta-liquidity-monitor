@@ -38,6 +38,7 @@ DEFAULT_REMOTES = [
 ]
 
 DEFAULT_TEMP_DIR = Path(tempfile.gettempdir()) / "delta_chain_monitor_tmp"
+SUBPROCESS_FLAGS = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
 
 OPTIONS_STRICT_COLUMNS: tuple[str, ...] = (
     "timestamp_us",
@@ -138,6 +139,7 @@ def list_remote_parquet_files(
             text=True,
             timeout=timeout_sec,
             check=False,
+            creationflags=SUBPROCESS_FLAGS,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
@@ -185,6 +187,7 @@ def download_single_parquet(
             text=True,
             timeout=timeout_sec,
             check=False,
+            creationflags=SUBPROCESS_FLAGS,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
