@@ -19,6 +19,7 @@ Workflow:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import logging
 import subprocess
@@ -103,7 +104,7 @@ def sync_termux_to_drive(
     logger.info(f"Current Watermark: {last_watermark_us} ({state.get('last_sync_datetime_ist')})")
 
     # 1. Query Termux remote DB bounds
-    remote_check_cmd = f"""python3 -c "
+    check_code = f"""
 import sqlite3
 try:
     conn = sqlite3.connect('file:{remote_db}?mode=ro', uri=True)
@@ -113,10 +114,11 @@ try:
     print(f'MAX:{{max_ts}}|CNT:{{cnt}}')
 except Exception as e:
     print(f'ERR:{{e}}')
-" """
+"""
+    b64_check = base64.b64encode(check_code.encode("utf-8")).decode("ascii")
 
     try:
-        res = run_cmd(["ssh", termux_host, remote_check_cmd], timeout=30)
+        res = run_cmd(["ssh", termux_host, f"echo {b64_check} | base64 -d | python3"], timeout=30)
         output = res.stdout.strip()
     except Exception as e:
         logger.error(f"Failed to query Termux database: {e}")
@@ -132,7 +134,7 @@ except Exception as e:
     cnt_str = parts[1].replace("CNT:", "").strip()
 
     if max_ts_str == "None" or cnt_str == "0":
-        logger.info("[✓] Termux database is already fully synced. No new rows found.")
+        logger.info("[OK] Termux database is already fully synced. No new rows found.")
         return True
 
     new_max_us = int(max_ts_str)
@@ -149,31 +151,39 @@ except Exception as e:
     local_slice_db = staging_path / f"slice_{stamp}.db"
 
     logger.info("Extracting incremental slice on Termux...")
-    extract_script = f"""python3 -c "
+    extract_code = f"""
 import sqlite3
+
 src = sqlite3.connect('file:{remote_db}?mode=ro', uri=True)
 dst = sqlite3.connect('{remote_slice_db}')
 dst.execute('PRAGMA journal_mode = OFF;')
 dst.execute('PRAGMA synchronous = OFF;')
 
-# Clone schema
 for tbl in ('options_chain_1m', 'perp_l2_1m'):
-    cur = src.execute(f\\\"SELECT sql FROM sqlite_master WHERE type='table' AND name='{{tbl}}';\\\")
+    cur = src.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (tbl,))
     row = cur.fetchone()
     if row and row[0]:
         dst.execute(row[0])
-        # Copy rows
-        dst.execute(f\\\"ATTACH 'file:{remote_db}?mode=ro' AS src (URI);\\\")
-        dst.execute(f\\\"INSERT INTO {{tbl}} SELECT * FROM src.{{tbl}} WHERE timestamp_us > {last_watermark_us} AND timestamp_us <= {new_max_us};\\\")
-        dst.execute('DETACH src;')
+        select_cur = src.execute(
+            f"SELECT * FROM {{tbl}} WHERE timestamp_us > {last_watermark_us} AND timestamp_us <= {new_max_us};"
+        )
+        col_count = len(select_cur.description)
+        placeholders = ",".join(["?"] * col_count)
+        insert_sql = f"INSERT INTO {{tbl}} VALUES ({{placeholders}})"
+        while True:
+            batch = select_cur.fetchmany(10000)
+            if not batch:
+                break
+            dst.executemany(insert_sql, batch)
 
 dst.commit()
 dst.close()
 src.close()
-" """
+"""
+    b64_extract = base64.b64encode(extract_code.encode("utf-8")).decode("ascii")
 
     try:
-        run_cmd(["ssh", termux_host, extract_script], timeout=120)
+        run_cmd(["ssh", termux_host, f"echo {b64_extract} | base64 -d | python3"], timeout=180)
     except Exception as e:
         logger.error(f"Failed to create slice on Termux: {e}")
         return False
@@ -194,6 +204,8 @@ src.close()
     # 4. Convert slice to max-ZSTD Parquet
     logger.info("Converting slice to max-ZSTD Parquet...")
     try:
+        if str(project_root) not in sys.path:
+            sys.path.insert(0, str(project_root))
         from scripts.export_1m_parquet import export_sqlite_to_parquet
 
         meta_list = export_sqlite_to_parquet(
@@ -243,7 +255,7 @@ src.close()
             "--size-only",
         ]
         run_cmd(check_cmd, timeout=120)
-        logger.info("[✓] Google Drive upload verified and confirmed identical.")
+        logger.info("[OK] Google Drive upload verified and confirmed identical.")
 
     except Exception as e:
         logger.error(f"Rclone upload or verification failed: {e}")
@@ -264,12 +276,12 @@ src.close()
     # Keep last 50 history entries
     state["history"] = state["history"][-50:]
     save_state(state_path, state)
-    logger.info(f"[✓] Watermark updated to {new_max_us} ({now_ist})")
+    logger.info(f"[OK] Watermark updated to {new_max_us} ({now_ist})")
 
     # 8. Clean local staging slice
     if local_slice_db.exists():
         local_slice_db.unlink()
-    logger.info("[✓] All temporary staging artifacts cleaned cleanly.")
+    logger.info("[OK] All temporary staging artifacts cleaned cleanly.")
 
     return True
 

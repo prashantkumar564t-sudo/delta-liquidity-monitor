@@ -69,6 +69,35 @@ python scripts/sync_termux_to_drive.py
   ```powershell
   rclone check ./exports gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/ --include "*.parquet" --one-way --size-only
   ```
+* **Drive Quota Status (`rclone about gdrive:`):**
+  - Total: `5.000 TiB`
+  - Used: `~5.940 GiB`
+  - Free: `4.994 TiB` (99.88% Free)
+
+---
+
+## 3. Automated Windows Sync (Hotspot-Safe)
+
+A dedicated Windows Scheduled Task `Delta_Termux_1m_Parquet_Sync` runs every 6 hours with automatic catch-up (`StartWhenAvailable`).
+
+### Wrapper Script: `scripts/run_termux_sync.ps1`
+* Performs a non-blocking 3-second TCP handshake to Termux (`10.234.123.210:8022`).
+* If unreachable (offline or away from phone hotspot), exits cleanly with code `0`.
+* If reachable, executes `uv run python scripts/sync_termux_to_drive.py` and logs output to `logs/windows_sync.log`.
+
+### Task Management Commands:
+```powershell
+# Check scheduled task status
+Get-ScheduledTask -TaskName "Delta_Termux_1m_Parquet_Sync"
+
+# Manually trigger immediate sync
+Start-ScheduledTask -TaskName "Delta_Termux_1m_Parquet_Sync"
+
+# View recent execution history & logs
+Get-ScheduledTaskInfo -TaskName "Delta_Termux_1m_Parquet_Sync"
+Get-Content "logs/windows_sync.log" -Tail 20
+```
+  ```
 
 ---
 
