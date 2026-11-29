@@ -34,8 +34,11 @@
 5. **GitHub Actions 4-Shift Dispatcher (Pure `workflow_dispatch`):**
    - Configured `.github/workflows/delta_1m_4shift_collector.yml` with hardcoded `schedule: cron` removed to eliminate delayed runs or unwanted cloud overruns.
    - Wired to pure `workflow_dispatch` accepting `duration_minutes` (default: 12) and `shift_name` inputs, aligning with Google Apps Script time-driven dispatchers.
-   - Enforced 12-minute collection cap + timeout controls to maintain total monthly consumption at **1,680 minutes/month** (safely within the 2,000-minute private free tier).
+   - Enforced 12-minute collection cap + timeout controls to maintain total monthly consumption at **1,440 minutes/month** (safely within the 2,000-minute private free tier).
    - Verified repository secrets: `RCLONE_CONFIG_B64`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+   - Refactored `gas_trigger/Code.gs` matching reference 4-shift pattern (`triggerShift0530Ist`, `triggerShift1130Ist`, `triggerShift1700Ist`, `triggerShift2330Ist`, `setupFourShiftTriggers()`, `testSmokeDispatch()`).
+   - Pushed to Google Apps Script (`12zGbcCEdWi-wyxKpxNH9bCfC661s_7HRkLepKUU25V_VKXIeMcwHzu_M`) via `clasp push -f`.
+   - Successfully verified live end-to-end smoke dispatch (`46290499792`, 2 min): exported Parquet to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` and sent Telegram alert.
 
 6. **First Live Termux-to-Drive Sync & Windows Automation:**
    - Executed live incremental sync: extracted 203,360 rows from Termux, converted to max-ZSTD Parquet via DuckDB (`delta_1m_options_20261129_2149_IST.parquet` 7.718 MB, **38.9 bytes/row**).

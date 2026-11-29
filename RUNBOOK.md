@@ -117,12 +117,34 @@ python scripts/export_1m_parquet.py \
 
 GitHub Actions `delta_1m_4shift_collector.yml` has no internal `schedule: cron` triggers; it is triggered exclusively on-demand via `workflow_dispatch` by Google Apps Script using the GitHub REST API:
 
+* **Apps Script Project ID:** `12zGbcCEdWi-wyxKpxNH9bCfC661s_7HRkLepKUU25V_VKXIeMcwHzu_M`
+* **Apps Script Web URL:** [Google Apps Script Editor](https://script.google.com/d/12zGbcCEdWi-wyxKpxNH9bCfC661s_7HRkLepKUU25V_VKXIeMcwHzu_M/edit)
+* **Local Folder:** `gas_trigger/` (`Code.gs`, `appsscript.json`, `.clasp.json`)
 * **Endpoint:** `POST https://api.github.com/repos/prashantkumar564t-sudo/delta-liquidity-monitor/actions/workflows/delta_1m_4shift_collector.yml/dispatches`
 * **Payload Parameters:**
   - `ref`: `"main"`
   - `inputs.duration_minutes`: `"12"` (or `"2"` for smoke testing)
-  - `inputs.shift_name`: `"05:30_IST"`, `"11:30_IST"`, `"17:00_IST"`, `"23:30_IST"`, or `"manual"`
+  - `inputs.shift_name`: `"05:30_IST"`, `"11:30_IST"`, `"17:00_IST"`, `"23:30_IST"`, or `"smoke_test"`
 * **Output Isolation:** Uploads ZSTD-19 Parquet files to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` (separate from Termux sync).
+
+### Daily IST Shifts & Handlers:
+| Shift Label | Time (IST) | Handler Function | Strategic Liquidity Window |
+|---|---|---|---|
+| `05:30_IST` | 05:30 AM | `triggerShift0530Ist()` | Asia Early / Pre-Market Liquidity |
+| `11:30_IST` | 11:30 AM | `triggerShift1130Ist()` | Asian Midday / European Pre-Open |
+| `17:00_IST` | 05:00 PM | `triggerShift1700Ist()` | Delta Daily Settlement Window (17:00-17:30 IST) |
+| `23:30_IST` | 11:30 PM | `triggerShift2330Ist()` | US Regular Session / High-Beta Evening |
+
+### One-Time Setup & Deployment:
+1. **Deploy Code via clasp:**
+   ```powershell
+   cd gas_trigger
+   clasp push -f
+   ```
+2. **Setup Daily Triggers:**
+   In the Apps Script Editor, select `setupFourShiftTriggers` from the function dropdown and click **Run**. This idempotently purges any legacy triggers and registers the 4 exact daily time-driven triggers in `Asia/Kolkata` time.
+3. **Verify Smoke Dispatch:**
+   Select `testSmokeDispatch` from the function dropdown and click **Run** (dispatches 2-minute smoke test).
 
 ---
 
