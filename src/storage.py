@@ -21,13 +21,9 @@ class CSVStorage:
 
         self.project_root = Path(project_root)
 
-        self.raw_path = (
-            self.project_root / "data" / "raw" / "orderbook.csv"
-        )
+        self.raw_path = self.project_root / "data" / "raw" / "orderbook.csv"
 
-        self.metrics_path = (
-            self.project_root / "data" / "analysis" / "metrics.csv"
-        )
+        self.metrics_path = self.project_root / "data" / "analysis" / "metrics.csv"
 
         self.raw_path.parent.mkdir(parents=True, exist_ok=True)
         self.metrics_path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,17 +62,8 @@ class CSVStorage:
     def _write_row(path, fields, row):
         file_exists = path.exists() and path.stat().st_size > 0
 
-        with path.open(
-            "a",
-            newline="",
-            encoding="utf-8"
-        ) as file:
-
-            writer = csv.DictWriter(
-                file,
-                fieldnames=fields,
-                extrasaction="ignore"
-            )
+        with path.open("a", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, fieldnames=fields, extrasaction="ignore")
 
             if not file_exists:
                 writer.writeheader()
@@ -85,58 +72,29 @@ class CSVStorage:
             file.flush()
 
     def write_raw_orderbook(
-        self,
-        orderbook,
-        symbol="BTCUSD",
-        exchange_timestamp=None,
-        timestamp=None
+        self, orderbook, symbol="BTCUSD", exchange_timestamp=None, timestamp=None
     ):
         row = {
             "timestamp_utc": timestamp or self._timestamp(),
             "symbol": symbol,
             "exchange_timestamp": exchange_timestamp,
-            "bids_json": json.dumps(
-                orderbook.get("buy", []),
-                separators=(",", ":")
-            ),
-            "asks_json": json.dumps(
-                orderbook.get("sell", []),
-                separators=(",", ":")
-            ),
+            "bids_json": json.dumps(orderbook.get("buy", []), separators=(",", ":")),
+            "asks_json": json.dumps(orderbook.get("sell", []), separators=(",", ":")),
         }
 
-        self._write_row(
-            self.raw_path,
-            self.raw_fields,
-            row
-        )
+        self._write_row(self.raw_path, self.raw_fields, row)
 
-    def write_metrics(
-        self,
-        metrics,
-        slippage_results=None,
-        timestamp=None
-    ):
+    def write_metrics(self, metrics, slippage_results=None, timestamp=None):
         slippage_results = slippage_results or {}
 
         row = {
             "timestamp_utc": timestamp or self._timestamp(),
             **metrics,
-            "buy_slippage_json": json.dumps(
-                slippage_results.get("buy", {}),
-                default=str
-            ),
-            "sell_slippage_json": json.dumps(
-                slippage_results.get("sell", {}),
-                default=str
-            ),
+            "buy_slippage_json": json.dumps(slippage_results.get("buy", {}), default=str),
+            "sell_slippage_json": json.dumps(slippage_results.get("sell", {}), default=str),
         }
 
-        self._write_row(
-            self.metrics_path,
-            self.metric_fields,
-            row
-        )
+        self._write_row(self.metrics_path, self.metric_fields, row)
 
 
 class SQLiteStorage:
@@ -272,14 +230,22 @@ class SQLiteStorage:
             );
             """
         )
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_otm_underlying_ts ON otm_options_liquidity (underlying, timestamp_us);")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_otm_expiry_delta ON otm_options_liquidity (expiry_bucket, delta);")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_otm_underlying_ts ON otm_options_liquidity (underlying, timestamp_us);"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_otm_expiry_delta ON otm_options_liquidity (expiry_bucket, delta);"
+        )
         cursor.execute("PRAGMA table_info(l2_snapshots);")
         columns = [c[1] for c in cursor.fetchall()]
         if "executable_buy_lots" not in columns:
-            cursor.execute("ALTER TABLE l2_snapshots ADD COLUMN executable_buy_lots INTEGER DEFAULT 0;")
+            cursor.execute(
+                "ALTER TABLE l2_snapshots ADD COLUMN executable_buy_lots INTEGER DEFAULT 0;"
+            )
         if "executable_sell_lots" not in columns:
-            cursor.execute("ALTER TABLE l2_snapshots ADD COLUMN executable_sell_lots INTEGER DEFAULT 0;")
+            cursor.execute(
+                "ALTER TABLE l2_snapshots ADD COLUMN executable_sell_lots INTEGER DEFAULT 0;"
+            )
 
         self._conn.commit()
 
@@ -299,7 +265,7 @@ class SQLiteStorage:
         exchange_timestamp: int | None = None,
         timestamp_utc: str | None = None,
         timestamp_us: int | None = None,
-        rtt_latency_ns: int | None = None
+        rtt_latency_ns: int | None = None,
     ):
         """Buffer a complete L2 snapshot and execution simulations for batched commit."""
         now_utc = timestamp_utc or datetime.now(UTC).isoformat()
@@ -352,7 +318,7 @@ class SQLiteStorage:
                     self._to_text(sim.get("unfilled_usd")),
                     1 if sim.get("fully_executed") else 0,
                     int(sim.get("levels_used", 0)),
-                    sim.get("queue_depth_ahead")
+                    sim.get("queue_depth_ahead"),
                 )
                 self._execution_buffer.append(exec_row)
 
@@ -474,7 +440,7 @@ class SQLiteStorage:
                     raw_bids_json, raw_asks_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
-                self._snapshot_buffer
+                self._snapshot_buffer,
             )
             self._snapshot_buffer.clear()
 
@@ -489,7 +455,7 @@ class SQLiteStorage:
                     queue_depth_ahead
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
-                self._execution_buffer
+                self._execution_buffer,
             )
             self._execution_buffer.clear()
 
@@ -503,7 +469,7 @@ class SQLiteStorage:
                     lot_imbalance, futures_rv_pct, futures_top_lots
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
-                self._expiry_vol_buffer
+                self._expiry_vol_buffer,
             )
             self._expiry_vol_buffer.clear()
 
@@ -517,7 +483,7 @@ class SQLiteStorage:
                     spread_vs_mark_pct, bid_slippage_pct
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
-                self._otm_options_buffer
+                self._otm_options_buffer,
             )
             self._otm_options_buffer.clear()
 
@@ -563,7 +529,7 @@ def export_session_to_parquet(
 ) -> dict:
     """
     Export session's captured rows from SQLite to ZSTD-compressed Parquet via DuckDB.
-    
+
     Target format: ./exports/delta_evening_YYYYMMDD_HHMM_IST.parquet
     """
     import duckdb
@@ -597,8 +563,12 @@ def export_session_to_parquet(
             table_name = "otm_options_liquidity"
             for cand in candidates:
                 try:
-                    where_q = f"WHERE timestamp_us >= {int(session_start_us)}" if session_start_us else ""
-                    cnt = con.execute(f"SELECT count(*) FROM sqlite_db.{cand} {where_q}").fetchone()[0]
+                    where_q = (
+                        f"WHERE timestamp_us >= {int(session_start_us)}" if session_start_us else ""
+                    )
+                    cnt = con.execute(
+                        f"SELECT count(*) FROM sqlite_db.{cand} {where_q}"
+                    ).fetchone()[0]
                     if cnt > 0:
                         table_name = cand
                         break
@@ -606,7 +576,9 @@ def export_session_to_parquet(
                     pass
 
         where_sql = f"WHERE timestamp_us >= {int(session_start_us)}" if session_start_us else ""
-        count_res = con.execute(f"SELECT count(*) FROM sqlite_db.{table_name} {where_sql}").fetchone()
+        count_res = con.execute(
+            f"SELECT count(*) FROM sqlite_db.{table_name} {where_sql}"
+        ).fetchone()
         row_count = count_res[0] if count_res else 0
 
         # Export table to Parquet with ZSTD compression

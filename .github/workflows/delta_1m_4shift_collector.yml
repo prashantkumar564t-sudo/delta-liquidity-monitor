@@ -1,0 +1,108 @@
+name: Delta 1-Minute 4-Shift Collector (Free-Tier Safe)
+
+on:
+  schedule:
+    # 4 Strategic Liquidity Shifts (UTC):
+    # Shift 1 (Asia/INR Open): 03:45 UTC = 09:15 IST
+    - cron: '45 3 * * *'
+    # Shift 2 (Europe Open / Midday): 08:30 UTC = 14:00 IST
+    - cron: '30 8 * * *'
+    # Shift 3 (Delta Settlement / Expiry Window): 11:45 UTC = 17:15 IST
+    - cron: '45 11 * * *'
+    # Shift 4 (US Open / High-Beta Evening): 14:30 UTC = 20:00 IST
+    - cron: '30 14 * * *'
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Shift duration in minutes (default: 12 min to maintain < 1,800 min/mo free-tier cap)"
+        required: false
+        default: "12"
+
+concurrency:
+  group: delta-1m-shift
+  cancel-in-progress: false
+
+jobs:
+  collect-shift:
+    name: Delta 1m Shift Collector
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python Environment
+        run: uv sync
+
+      - name: Execute 1-Minute Unified Shift
+        env:
+          SHIFT_DURATION_MIN: ${{ inputs.duration_minutes || '12' }}
+        run: |
+          DURATION_HOURS=$(python3 -c "print(float('$SHIFT_DURATION_MIN') / 60.0)")
+          echo "[+] Running 1m Unified Collector for $SHIFT_DURATION_MIN minutes ($DURATION_HOURS hours)..."
+          uv run python src/delta_1m_unified_collector.py \
+            --duration-hours "$DURATION_HOURS" \
+            --interval-sec 60.0 \
+            --db-path "data/telemetry_1m.db"
+
+      - name: Export to Space-Optimized ZSTD-19 Parquet
+        run: |
+          mkdir -p exports
+          uv run python scripts/export_1m_parquet.py \
+            --db-path "data/telemetry_1m.db" \
+            --output-dir "exports" \
+            --compression-level 19
+
+      - name: Install Rclone
+        if: always()
+        run: |
+          sudo apt-get update && sudo apt-get install -y rclone
+
+      - name: Configure Rclone
+        if: always()
+        run: |
+          mkdir -p ~/.config/rclone
+          if [ -n "${{ secrets.RCLONE_CONFIG_B64 }}" ]; then
+            echo "${{ secrets.RCLONE_CONFIG_B64 }}" | base64 -d > ~/.config/rclone/rclone.conf
+          elif [ -n "${{ secrets.RCLONE_CONFIG_DATA }}" ]; then
+            echo "${{ secrets.RCLONE_CONFIG_DATA }}" > ~/.config/rclone/rclone.conf
+          fi
+          chmod 600 ~/.config/rclone/rclone.conf
+
+      - name: Upload Parquet to Google Drive (GHA Isolation Folder)
+        if: always()
+        id: upload
+        run: |
+          DRIVE_FOLDER="gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/"
+          if [ -d "./exports" ] && [ "$(ls -A ./exports/*.parquet 2>/dev/null)" ]; then
+            echo "[+] Uploading Parquet exports to $DRIVE_FOLDER..."
+            rclone copy ./exports "$DRIVE_FOLDER" --include "*.parquet" -v --stats-one-line
+            
+            # Verify upload integrity
+            if rclone check ./exports "$DRIVE_FOLDER" --include "*.parquet" --one-way --size-only; then
+              echo "DRIVE_STATUS=Verified & Synced" >> $GITHUB_ENV
+            else
+              echo "DRIVE_STATUS=Discrepancy Detected" >> $GITHUB_ENV
+            fi
+          else
+            echo "No Parquet files found in ./exports to upload."
+            echo "DRIVE_STATUS=No Exports Generated" >> $GITHUB_ENV
+          fi
+
+      - name: Send Telegram Run Report
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          PARQUET_FILE=$(ls -t exports/*.parquet 2>/dev/null | head -n 1 || echo "")
+          uv run python scripts/notify_telegram.py \
+            --parquet-file "$PARQUET_FILE" \
+            --duration "${{ inputs.duration_minutes || '12' }} min" \
+            --drive-status "${{ env.DRIVE_STATUS || 'Upload Skipped / Incomplete' }}"

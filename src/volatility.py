@@ -20,10 +20,7 @@ class OptionsVolatilityEngine:
 
     @classmethod
     def analyze_expiry_bucket(
-        cls,
-        bucket_name: str,
-        expiry_meta: dict,
-        spot_price: Decimal
+        cls, bucket_name: str, expiry_meta: dict, spot_price: Decimal
     ) -> dict:
         """
         Analyze ATM Call/Put IV, straddle pricing, and aggregate lot liquidity
@@ -56,18 +53,13 @@ class OptionsVolatilityEngine:
 
         lot_imbalance = (
             Decimal(str(total_bids - total_asks)) / Decimal(str(total_lots))
-            if total_lots > 0 else Decimal(0)
+            if total_lots > 0
+            else Decimal(0)
         )
 
         # 2. Extract ATM Call and Put instruments
-        atm_calls = [
-            c for c in calls
-            if cls._to_decimal(c.get("strike_price")) == atm_strike
-        ]
-        atm_puts = [
-            p for p in puts
-            if cls._to_decimal(p.get("strike_price")) == atm_strike
-        ]
+        atm_calls = [c for c in calls if cls._to_decimal(c.get("strike_price")) == atm_strike]
+        atm_puts = [p for p in puts if cls._to_decimal(p.get("strike_price")) == atm_strike]
 
         atm_call = atm_calls[0] if atm_calls else (calls[0] if calls else {})
         atm_put = atm_puts[0] if atm_puts else (puts[0] if puts else {})
@@ -98,8 +90,7 @@ class OptionsVolatilityEngine:
 
         straddle_premium_usd = call_mark_price + put_mark_price
         expected_move_pct = (
-            (straddle_premium_usd / spot_price) * Decimal(100)
-            if spot_price > 0 else Decimal(0)
+            (straddle_premium_usd / spot_price) * Decimal(100) if spot_price > 0 else Decimal(0)
         )
 
         return {
@@ -173,7 +164,9 @@ class RollingRealizedVolatility:
         num_returns = Decimal(str(len(returns)))
         mean_ret = sum(returns) / num_returns
 
-        variance = sum((r - mean_ret) ** 2 for r in returns) / (num_returns if num_returns == 1 else (num_returns - Decimal(1)))
+        variance = sum((r - mean_ret) ** 2 for r in returns) / (
+            num_returns if num_returns == 1 else (num_returns - Decimal(1))
+        )
         std_dev = variance.sqrt()
 
         rv_intraday_pct = std_dev * Decimal(100)

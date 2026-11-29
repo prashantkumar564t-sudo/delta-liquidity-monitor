@@ -13,15 +13,23 @@ env/
 data/raw/*
 data/analysis/*
 data/*.db*
+data/*.json
+data/_staging/
 *.db
 *.db-wal
 *.db-shm
 *.duckdb*
+*.sqlite*
 logs/*
 
 # Exports (ZSTD Parquet)
+*.parquet
 exports/*.parquet
 !exports/.gitkeep
+
+# Local analysis & temporary backups
+audit_10am_l1/
+*.bak*
 
 # Keep folder structure
 !data/raw/.gitkeep

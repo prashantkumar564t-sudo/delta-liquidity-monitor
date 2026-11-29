@@ -1,0 +1,38 @@
+# Delta Liquidity Monitor — Engineering Progress Log (PROGRESS)
+
+## Milestone 2026-11-29: Unified 1-Minute Architecture & 24/7 Deployment
+
+### 1. Context & Motivation
+* The legacy 5-second collector (`options_microstructure.db` on Termux) accumulated **13.05 GB** across **44,220,124 rows** over 13 days of dual-window collection.
+* High polling velocity (12 snapshots/min across all strikes) created massive storage bloat on mobile flash storage (~260 bytes uncompressed SQLite/row).
+* Full cold point-in-time snapshot with merged WAL was successfully captured and uploaded to Google Drive as `termux_options_microstructure_20261129.tar.gz` (4.49 GB, 65.6% reduction).
+* Both legacy 5-second daemons (`options_radar` and `cosmic_monitor`) were gracefully terminated and crontab entries disabled.
+
+### 2. Implementations Completed Today
+1. **`src/delta_1m_unified_collector.py` (v2.0):**
+   - Standardized options underlyings to strictly 3 assets: `BTC`, `ETH`, `XAUT` (excluding `PAXG`).
+   - Expanded collection to ALL active expiries (`0-DTE`, `1-DTE`, `2-DTE`, `WEEKLY`, `MONTHLY`) and ALL active strikes (~1,004 options/snapshot).
+   - Unified 26-column schema: added `spot_1m_change_pct`, `volume_24h`, `oi`, `bid_slippage_pct`, `ltp_mark_spike_pct`, `quote_changed`, `atm_strike`, and `strike_offset`.
+   - Built-in SQLite backward-compatible auto-migration to cleanly upgrade existing tables without dropping historical rows.
+   - Drift-corrected 60.0s interval scheduling with Termux battery protection and dynamic throttling.
+
+2. **`scripts/export_1m_parquet.py`:**
+   - Space-optimized DuckDB 2.0 exporter utilizing maximum ZSTD compression (`COMPRESSION_LEVEL 19`).
+   - Physical sort order (`ORDER BY underlying, expiry_date, strike, timestamp_us`) achieving **51.4 bytes / row** (98.5% smaller than raw SQLite).
+
+3. **`scripts/sync_termux_to_drive.py`:**
+   - Watermark-driven incremental synchronization engine (`data/termux_sync_state.json`).
+   - Extracts only new delta slices over SSH, converts to ZSTD-19 Parquet, uploads to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/`, and verifies integrity via `rclone check`.
+
+4. **Live Verification & Production Deployment:**
+   - Local 2-tick dry run verified on Windows laptop: 2,008 rows exported to 103 KB Parquet (0 errors).
+   - Remote script deployed to Termux (`~/server/apps/delta_1m_unified_collector.py`).
+   - Launched persistent tmux daemon `delta_1m_247` on Termux.
+   - Verified live execution across consecutive 60s ticks (opts=1008, perps=4, err=0, RSS=37MB, 46GB disk free).
+   - Cleaned up Termux crontab: commented out `cosmic_monitor` triggers to prevent duplicate collection.
+
+---
+
+### Next Milestones
+- [ ] Configure 4-shift GitHub Actions workflow (`delta_1m_4shift_collector.yml`) within 1,800 min/month free-tier budget.
+- [ ] Schedule daily laptop sync cron for automated Drive archiving.

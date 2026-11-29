@@ -28,51 +28,36 @@ class DeltaAPI:
 
         t_start = time.perf_counter_ns()
         try:
-            with urllib.request.urlopen(
-                request,
-                timeout=self.timeout
-            ) as response:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 self.last_rtt_ns = time.perf_counter_ns() - t_start
                 status_code = response.status
                 raw_data = response.read()
 
                 if status_code != 200:
-                    raise RuntimeError(
-                        f"Unexpected HTTP status: {status_code}"
-                    )
+                    raise RuntimeError(f"Unexpected HTTP status: {status_code}")
 
                 data = json.loads(raw_data.decode("utf-8"))
 
                 if not data.get("success", False):
-                    raise RuntimeError(
-                        f"Delta API error: {data}"
-                    )
+                    raise RuntimeError(f"Delta API error: {data}")
 
                 return data.get("result")
 
         except urllib.error.HTTPError as error:
             self.last_rtt_ns = time.perf_counter_ns() - t_start
-            raise RuntimeError(
-                f"HTTP Error {error.code}: {error.reason}"
-            ) from error
+            raise RuntimeError(f"HTTP Error {error.code}: {error.reason}") from error
 
         except urllib.error.URLError as error:
             self.last_rtt_ns = time.perf_counter_ns() - t_start
-            raise RuntimeError(
-                f"Connection Error: {error.reason}"
-            ) from error
+            raise RuntimeError(f"Connection Error: {error.reason}") from error
 
         except TimeoutError as error:
             self.last_rtt_ns = time.perf_counter_ns() - t_start
-            raise RuntimeError(
-                "API request timed out"
-            ) from error
+            raise RuntimeError("API request timed out") from error
 
         except json.JSONDecodeError as error:
             self.last_rtt_ns = time.perf_counter_ns() - t_start
-            raise RuntimeError(
-                "Invalid JSON response from Delta Exchange"
-            ) from error
+            raise RuntimeError("Invalid JSON response from Delta Exchange") from error
 
     @property
     def last_rtt_ms(self):

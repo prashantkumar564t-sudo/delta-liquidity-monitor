@@ -68,20 +68,13 @@ class InstrumentDiscovery:
             return None
 
     @classmethod
-    def classify_dte(
-        cls,
-        expiry_date: date,
-        current_utc: datetime | None = None
-    ) -> str | None:
+    def classify_dte(cls, expiry_date: date, current_utc: datetime | None = None) -> str | None:
         """
         Classify option into '0-DTE', '1-DTE', or '2-DTE' based on 12:00 UTC settlement.
         Options settled in the past return None.
         """
         now = current_utc or datetime.now(UTC)
-        settlement_dt = datetime.combine(
-            expiry_date,
-            time(cls.SETTLEMENT_HOUR_UTC, 0, tzinfo=UTC)
-        )
+        settlement_dt = datetime.combine(expiry_date, time(cls.SETTLEMENT_HOUR_UTC, 0, tzinfo=UTC))
 
         if settlement_dt <= now:
             return None  # Already expired or currently in settlement
@@ -108,9 +101,7 @@ class InstrumentDiscovery:
 
     @staticmethod
     def filter_atm_strikes(
-        options_list: list[dict],
-        spot_price: Decimal,
-        num_strikes_each_side: int = 5
+        options_list: list[dict], spot_price: Decimal, num_strikes_each_side: int = 5
     ) -> tuple[Decimal, list[Decimal], list[dict]]:
         """
         Find ATM strike closest to spot_price and select ATM ± num_strikes_each_side.
@@ -120,7 +111,11 @@ class InstrumentDiscovery:
             return Decimal(0), [], []
 
         unique_strikes: list[Decimal] = sorted(
-            {Decimal(str(item["strike_price"])) for item in options_list if item.get("strike_price")}
+            {
+                Decimal(str(item["strike_price"]))
+                for item in options_list
+                if item.get("strike_price")
+            }
         )
 
         if not unique_strikes:
@@ -135,8 +130,7 @@ class InstrumentDiscovery:
 
         selected_set: set[Decimal] = set(selected_strikes)
         filtered_options = [
-            opt for opt in options_list
-            if Decimal(str(opt.get("strike_price", 0))) in selected_set
+            opt for opt in options_list if Decimal(str(opt.get("strike_price", 0))) in selected_set
         ]
 
         return atm_strike, selected_strikes, filtered_options
@@ -159,7 +153,8 @@ class InstrumentDiscovery:
         for asset in underlyings:
             perp_symbol = f"{asset}USD"
             perp_candidates = [
-                t for t in tickers
+                t
+                for t in tickers
                 if t.get("symbol") == perp_symbol and t.get("contract_type") == "perpetual_futures"
             ]
 
@@ -176,11 +171,11 @@ class InstrumentDiscovery:
             buckets: dict[str, list[dict]] = {"0-DTE": [], "1-DTE": [], "2-DTE": []}
 
             asset_options = [
-                t for t in tickers
+                t
+                for t in tickers
                 if t.get("contract_type") in ("call_options", "put_options")
                 and (
-                    t.get("underlying_asset_symbol") == asset
-                    or f"-{asset}-" in t.get("symbol", "")
+                    t.get("underlying_asset_symbol") == asset or f"-{asset}-" in t.get("symbol", "")
                 )
             ]
 
@@ -202,14 +197,8 @@ class InstrumentDiscovery:
                     opts, spot_price=spot_price, num_strikes_each_side=num_strikes
                 )
 
-                calls = [
-                    o for o in filtered_opts
-                    if o.get("contract_type") == "call_options"
-                ]
-                puts = [
-                    o for o in filtered_opts
-                    if o.get("contract_type") == "put_options"
-                ]
+                calls = [o for o in filtered_opts if o.get("contract_type") == "call_options"]
+                puts = [o for o in filtered_opts if o.get("contract_type") == "put_options"]
 
                 # Identify expiry date string (DDMMYY) from first option in bucket
                 first_sym = opts[0].get("symbol", "")
@@ -259,7 +248,7 @@ def discover_otm_options(
 ) -> list[dict]:
     """
     Discover live 0-DTE and 1-DTE OTM call and put options within delta range [min_delta, max_delta].
-    
+
     Accepts client as InstrumentDiscovery, DeltaAPI, list of tickers, or None.
     Calculates mark-relative spread and bid slippage metrics for empirical liquidity auditing.
     """
@@ -273,7 +262,9 @@ def discover_otm_options(
         discovery = client
         tickers = client.fetch_tickers()
     elif hasattr(client, "_get"):
-        discovery = InstrumentDiscovery(base_url=getattr(client, "BASE_URL", InstrumentDiscovery.BASE_URL))
+        discovery = InstrumentDiscovery(
+            base_url=getattr(client, "BASE_URL", InstrumentDiscovery.BASE_URL)
+        )
         tickers = client._get("/v2/tickers") or []
     else:
         discovery = InstrumentDiscovery()
@@ -357,28 +348,41 @@ def discover_otm_options(
 
         # Best bid / ask
         try:
-            best_bid = float(quotes.get("best_bid")) if quotes.get("best_bid") not in (None, "") else 0.0
+            best_bid = (
+                float(quotes.get("best_bid")) if quotes.get("best_bid") not in (None, "") else 0.0
+            )
         except (ValueError, TypeError):
             best_bid = 0.0
 
         try:
-            best_ask = float(quotes.get("best_ask")) if quotes.get("best_ask") not in (None, "") else 0.0
+            best_ask = (
+                float(quotes.get("best_ask")) if quotes.get("best_ask") not in (None, "") else 0.0
+            )
         except (ValueError, TypeError):
             best_ask = 0.0
 
         # Bid / ask size
         try:
-            bid_size = float(quotes.get("bid_size")) if quotes.get("bid_size") not in (None, "") else 0.0
+            bid_size = (
+                float(quotes.get("bid_size")) if quotes.get("bid_size") not in (None, "") else 0.0
+            )
         except (ValueError, TypeError):
             bid_size = 0.0
 
         try:
-            ask_size = float(quotes.get("ask_size")) if quotes.get("ask_size") not in (None, "") else 0.0
+            ask_size = (
+                float(quotes.get("ask_size")) if quotes.get("ask_size") not in (None, "") else 0.0
+            )
         except (ValueError, TypeError):
             ask_size = 0.0
 
         # Implied Volatility
-        iv_raw = quotes.get("mark_iv") or t.get("mark_iv") or quotes.get("ask_iv") or quotes.get("bid_iv")
+        iv_raw = (
+            quotes.get("mark_iv")
+            or t.get("mark_iv")
+            or quotes.get("ask_iv")
+            or quotes.get("bid_iv")
+        )
         try:
             iv = float(iv_raw) if iv_raw not in (None, "") else None
         except (ValueError, TypeError):

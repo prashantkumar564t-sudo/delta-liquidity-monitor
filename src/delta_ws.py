@@ -194,7 +194,9 @@ class DeltaWebSocketClient:
         book = self.rest_api.get_orderbook(symbol=self.symbol, depth=depth)
         return book, "rest_fallback"
 
-    async def _handshake(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, host: str, path: str):
+    async def _handshake(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, host: str, path: str
+    ):
         """Perform RFC 6455 client opening handshake."""
         sec_key = base64.b64encode(os.urandom(16)).decode("ascii")
         expected_accept = base64.b64encode(
@@ -237,14 +239,7 @@ class DeltaWebSocketClient:
         """Send Delta Exchange L2 subscription request."""
         sub_msg = {
             "type": "subscribe",
-            "payload": {
-                "channels": [
-                    {
-                        "name": "l2_orderbook",
-                        "symbols": [self.symbol]
-                    }
-                ]
-            }
+            "payload": {"channels": [{"name": "l2_orderbook", "symbols": [self.symbol]}]},
         }
         encoded = WebSocketFrame.encode(
             WebSocketFrame.OP_TEXT, json.dumps(sub_msg).encode("utf-8"), mask=True
@@ -274,9 +269,7 @@ class DeltaWebSocketClient:
 
                     if opcode == WebSocketFrame.OP_PING:
                         # Respond with Pong
-                        pong = WebSocketFrame.encode(
-                            WebSocketFrame.OP_PONG, payload, mask=True
-                        )
+                        pong = WebSocketFrame.encode(WebSocketFrame.OP_PONG, payload, mask=True)
                         writer.write(pong)
                         await writer.drain()
 
@@ -308,7 +301,10 @@ class DeltaWebSocketClient:
 
         # Delta order book messages
         if msg_type in ("snapshot", "v2/l2orderbook") or (
-            channel == "l2_orderbook" and "buy" in msg and "sell" in msg and msg.get("action") != "update"
+            channel == "l2_orderbook"
+            and "buy" in msg
+            and "sell" in msg
+            and msg.get("action") != "update"
         ):
             self.apply_snapshot(msg)
         elif msg_type in ("l2_updates", "update") or (
@@ -336,7 +332,9 @@ class DeltaWebSocketClient:
                     for task in pending:
                         task.cancel()
                     if pending:
-                        self._loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                        self._loop.run_until_complete(
+                            asyncio.gather(*pending, return_exceptions=True)
+                        )
                 except Exception:
                     pass
                 self._loop.close()

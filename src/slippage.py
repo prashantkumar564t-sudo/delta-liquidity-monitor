@@ -19,9 +19,7 @@ class SlippageCalculator:
         if side not in ("buy", "sell"):
             raise ValueError("Side must be 'buy' or 'sell'")
 
-        levels = orderbook.get(
-            "sell" if side == "buy" else "buy", []
-        )
+        levels = orderbook.get("sell" if side == "buy" else "buy", [])
 
         if not levels:
             raise ValueError("Order book side is empty")
@@ -46,9 +44,7 @@ class SlippageCalculator:
             contract_notional = price * self.contract_value
 
             affordable = int(
-                (remaining_usd / contract_notional).to_integral_value(
-                    rounding=ROUND_FLOOR
-                )
+                (remaining_usd / contract_notional).to_integral_value(rounding=ROUND_FLOOR)
             )
 
             fill = min(available, affordable)
@@ -69,10 +65,7 @@ class SlippageCalculator:
         if executed_contracts == 0:
             raise ValueError("No contracts affordable or available")
 
-        average_price = (
-            executed_notional /
-            (executed_contracts * self.contract_value)
-        )
+        average_price = executed_notional / (executed_contracts * self.contract_value)
 
         if side == "buy":
             slippage = average_price - best_price
@@ -104,7 +97,7 @@ class SlippageCalculator:
     def simulate_maker(self, orderbook, limit_price, size_contracts, side="buy", maker_fee=None):
         """
         Simulate passive limit order (maker) placement and estimate queue position.
-        
+
         Calculates FIFO queue contracts ahead at and above/below the limit price.
         Enforces that passive orders do not cross the opposite best quote.
         """

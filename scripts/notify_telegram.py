@@ -33,6 +33,7 @@ def get_parquet_info(parquet_path: str | Path) -> dict:
     row_count = None
     try:
         import duckdb
+
         con = duckdb.connect()
         p_str = str(p.resolve()).replace("\\", "/")
         res = con.execute(f"SELECT count(*) FROM '{p_str}'").fetchone()
@@ -61,7 +62,9 @@ def send_telegram_message(
     chat_id = chat_id or os.getenv("TELEGRAM_CHAT_ID")
 
     if not token or not chat_id:
-        print("[!] Telegram notifications disabled: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set.")
+        print(
+            "[!] Telegram notifications disabled: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set."
+        )
         return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -119,7 +122,11 @@ def build_session_message(
         dur_str = duration
     elif duration_minutes is not None:
         hours = duration_minutes / 60.0
-        dur_str = f"{duration_minutes} min ({hours:.1f} hrs)" if hours >= 1.0 else f"{duration_minutes} min"
+        dur_str = (
+            f"{duration_minutes} min ({hours:.1f} hrs)"
+            if hours >= 1.0
+            else f"{duration_minutes} min"
+        )
 
     if dur_str:
         lines.append(f"<b>Duration:</b> {dur_str}")
@@ -159,9 +166,15 @@ def parse_args():
     parser.add_argument("--message", default=None, help="Custom message body")
     parser.add_argument("--status", default="SUCCESS", help="Run status: SUCCESS or FAILED")
     parser.add_argument("--duration", default=None, help="Run duration string (e.g. '300 min')")
-    parser.add_argument("--duration-minutes", type=int, default=None, help="Run duration in minutes")
     parser.add_argument(
-        "--parquet", "--parquet-file", dest="parquet", default=None, help="Path to exported Parquet file"
+        "--duration-minutes", type=int, default=None, help="Run duration in minutes"
+    )
+    parser.add_argument(
+        "--parquet",
+        "--parquet-file",
+        dest="parquet",
+        default=None,
+        help="Path to exported Parquet file",
     )
     parser.add_argument("--rows", type=int, default=None, help="Total rows captured")
     parser.add_argument("--drive-status", default=None, help="Google Drive upload status")

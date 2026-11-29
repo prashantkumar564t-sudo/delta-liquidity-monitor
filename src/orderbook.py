@@ -16,7 +16,7 @@ class OrderBookAnalyzer:
     def compute_executable_lots(
         self,
         orderbook: dict,
-        max_slippage_pct: Decimal = Decimal("0.0010")  # 0.10% maximum slippage
+        max_slippage_pct: Decimal = Decimal("0.0010"),  # 0.10% maximum slippage
     ) -> dict:
         """
         Compute maximum executable buy and sell lots within a strict slippage threshold.
@@ -36,13 +36,11 @@ class OrderBookAnalyzer:
         min_bid_price = best_bid * (Decimal(1) - max_slippage_pct)
 
         executable_buy_lots = sum(
-            int(level["size"]) for level in asks
-            if Decimal(str(level["price"])) <= max_ask_price
+            int(level["size"]) for level in asks if Decimal(str(level["price"])) <= max_ask_price
         )
 
         executable_sell_lots = sum(
-            int(level["size"]) for level in bids
-            if Decimal(str(level["price"])) >= min_bid_price
+            int(level["size"]) for level in bids if Decimal(str(level["price"])) >= min_bid_price
         )
 
         return {
@@ -84,7 +82,8 @@ class OrderBookAnalyzer:
 
         imbalance = (
             Decimal(str(bid_contracts - ask_contracts)) / Decimal(str(total_depth))
-            if total_depth else Decimal(0)
+            if total_depth
+            else Decimal(0)
         )
 
         executable_info = self.compute_executable_lots(orderbook, max_slippage_pct=max_slippage_pct)

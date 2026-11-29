@@ -32,9 +32,9 @@ DEFAULT_PERP_CONFIGS = {
     "BTCUSD": {"contract_value": Decimal("0.001"), "label": "Bitcoin"},
     "ETHUSD": {"contract_value": Decimal("0.01"), "label": "Ethereum"},
     "SOLUSD": {"contract_value": Decimal("1.0"), "label": "Solana"},
-    "PAXGUSD": {"contract_value": Decimal("0.001"), "label": "Gold"},
-    "XAUTUSD": {"contract_value": Decimal("0.001"), "label": "Tether Gold"},
-    "SLVONUSD": {"contract_value": Decimal("0.1"), "label": "Silver"},
+    "PAXGUSD": {"contract_value": Decimal("0.01"), "label": "Gold"},
+    "XAUTUSD": {"contract_value": Decimal("0.01"), "label": "Tether Gold"},
+    "SLVONUSD": {"contract_value": Decimal("1.00"), "label": "Silver"},
 }
 
 
@@ -44,6 +44,7 @@ def trim_process_memory():
         try:
             import ctypes
             from ctypes import wintypes
+
             handle = ctypes.windll.kernel32.GetCurrentProcess()
             ctypes.windll.psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
             ctypes.windll.psapi.EmptyWorkingSet.restype = wintypes.BOOL
@@ -264,16 +265,10 @@ def run_single_collector(
                 sell_taker = slippage_calc.simulate(orderbook, order_usd=budget, side="sell")
 
                 buy_maker = slippage_calc.simulate_maker(
-                    orderbook,
-                    limit_price=metrics["best_bid"],
-                    size_contracts=10,
-                    side="buy"
+                    orderbook, limit_price=metrics["best_bid"], size_contracts=10, side="buy"
                 )
                 sell_maker = slippage_calc.simulate_maker(
-                    orderbook,
-                    limit_price=metrics["best_ask"],
-                    size_contracts=10,
-                    side="sell"
+                    orderbook, limit_price=metrics["best_ask"], size_contracts=10, side="sell"
                 )
 
                 slippage_results = {
@@ -290,7 +285,7 @@ def run_single_collector(
                     csv_storage.write_metrics(
                         metrics=metrics,
                         slippage_results={"buy": buy_taker, "sell": sell_taker},
-                        timestamp=timestamp_utc
+                        timestamp=timestamp_utc,
                     )
 
                 if sqlite_storage:
@@ -301,7 +296,7 @@ def run_single_collector(
                         slippage_results=slippage_results,
                         timestamp_utc=timestamp_utc,
                         timestamp_us=timestamp_us,
-                        rtt_latency_ns=rtt_ns
+                        rtt_latency_ns=rtt_ns,
                     )
 
                 snapshot_count += 1
@@ -355,7 +350,9 @@ def run_multi_perp_collector(
 
     print("=" * 75)
     print("Starting Delta Multi-Perpetual Liquidity & Microstructure Collector")
-    print(f"Symbols: {', '.join(symbols)} | Duration: {duration}s | Interval: {interval}s | Depth: {depth}")
+    print(
+        f"Symbols: {', '.join(symbols)} | Duration: {duration}s | Interval: {interval}s | Depth: {depth}"
+    )
     print(f"Budgets: {[f'${int(b)}' for b in budgets]} | Storage Sink: {sink.upper()}")
     print("=" * 75)
 
@@ -390,8 +387,7 @@ def run_multi_perp_collector(
                 timestamp_us = int(time.time() * 1_000_000)
 
                 futures = {
-                    executor.submit(rest_api.get_orderbook, sym, depth): sym
-                    for sym in symbols
+                    executor.submit(rest_api.get_orderbook, sym, depth): sym for sym in symbols
                 }
 
                 summary_snippets = []
@@ -420,10 +416,16 @@ def run_multi_perp_collector(
 
                         # Calculate maker queue simulations
                         buy_maker = calc.simulate_maker(
-                            orderbook, limit_price=metrics["best_bid"], size_contracts=10, side="buy"
+                            orderbook,
+                            limit_price=metrics["best_bid"],
+                            size_contracts=10,
+                            side="buy",
                         )
                         sell_maker = calc.simulate_maker(
-                            orderbook, limit_price=metrics["best_ask"], size_contracts=10, side="sell"
+                            orderbook,
+                            limit_price=metrics["best_ask"],
+                            size_contracts=10,
+                            side="sell",
                         )
                         slippage_results["buy_maker"] = buy_maker
                         slippage_results["sell_maker"] = sell_maker
@@ -470,7 +472,9 @@ def run_multi_perp_collector(
 
     print("\n" + "=" * 75)
     print("Multi-Perpetual Collection Complete!")
-    print(f"Total Iterations: {iteration_count} | Total Snapshots: {total_snapshots} | Errors: {errors_count}")
+    print(
+        f"Total Iterations: {iteration_count} | Total Snapshots: {total_snapshots} | Errors: {errors_count}"
+    )
     print("=" * 75)
 
 
@@ -478,6 +482,7 @@ def print_otm_summary_table(since_timestamp_us=None, db_path=None):
     """Query telemetry.db and print aggregated OTM options liquidity summary."""
     import sqlite3
     from pathlib import Path
+
     if db_path is None:
         db_path = Path(__file__).resolve().parent.parent / "data" / "telemetry.db"
 
@@ -562,8 +567,12 @@ def run_options_otm_scanner(
     print("=" * 75)
     print("Starting Delta Options OTM Liquidity Scanner (--mode options-otm)")
     print(f"Underlyings: {', '.join(underlyings)} | Delta Band: [{min_delta:.2f}, {max_delta:.2f}]")
-    print(f"Duration: {duration}s ({duration // 60}m) | Polling Interval: {interval}s | Expiries: 0-DTE, 1-DTE")
-    print(f"Storage Sink: {sink.upper()} (data/telemetry.db -> otm_options_liquidity & l2_snapshots)")
+    print(
+        f"Duration: {duration}s ({duration // 60}m) | Polling Interval: {interval}s | Expiries: 0-DTE, 1-DTE"
+    )
+    print(
+        f"Storage Sink: {sink.upper()} (data/telemetry.db -> otm_options_liquidity & l2_snapshots)"
+    )
     print("=" * 75)
 
     discovery = InstrumentDiscovery(timeout=config.API_TIMEOUT)
@@ -617,7 +626,9 @@ def run_options_otm_scanner(
                 # 2. Capture L2 Orderbook for Underlyings (BTCUSD, ETHUSD, PAXGUSD, XAUTUSD)
                 l2_count_this_loop = 0
                 if capture_l2 and rest_api and sqlite_storage:
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=len(perp_symbols)) as executor:
+                    with concurrent.futures.ThreadPoolExecutor(
+                        max_workers=len(perp_symbols)
+                    ) as executor:
                         future_to_sym = {
                             executor.submit(rest_api.get_orderbook, sym, config.DEPTH): sym
                             for sym in perp_symbols
@@ -646,11 +657,13 @@ def run_options_otm_scanner(
 
                 avg_bid_slip = (
                     sum(o["bid_slippage_pct"] for o in otm_opts) / len(otm_opts)
-                    if otm_opts else 0.0
+                    if otm_opts
+                    else 0.0
                 )
                 avg_spread_mark = (
                     sum(o["spread_vs_mark_pct"] for o in otm_opts) / len(otm_opts)
-                    if otm_opts else 0.0
+                    if otm_opts
+                    else 0.0
                 )
 
                 lead = f"\r[{scan_count:04d} | {int(elapsed):3d}s/{duration}s] "
@@ -679,7 +692,9 @@ def run_options_otm_scanner(
 
     print("\n" + "=" * 75)
     print("Options OTM & L2 Orderbook Scan Complete!")
-    print(f"Total Scans: {scan_count} | Total Options Records: {total_records} | L2 Books: {total_l2_records} | Errors: {errors_count}")
+    print(
+        f"Total Scans: {scan_count} | Total Options Records: {total_records} | L2 Books: {total_l2_records} | Errors: {errors_count}"
+    )
     print("=" * 75)
 
     print_otm_summary_table(session_start_us)
@@ -694,7 +709,9 @@ def run_options_otm_scanner(
                 table_name="otm_options_liquidity",
             )
             print(f"[+] Parquet Export Success: {export_meta['export_path']}")
-            print(f"    Rows: {export_meta['row_count']:,} | Size: {export_meta['file_size_kb']} KB (ZSTD)")
+            print(
+                f"    Rows: {export_meta['row_count']:,} | Size: {export_meta['file_size_kb']} KB (ZSTD)"
+            )
         except Exception as e:
             print(f"[!] Parquet export error: {e}")
 
@@ -739,9 +756,7 @@ def parse_args():
     parser.add_argument(
         "--interval", type=float, default=5.0, help="Polling interval in seconds (default: 5.0)"
     )
-    parser.add_argument(
-        "--depth", type=int, default=config.DEPTH, help="Orderbook depth levels"
-    )
+    parser.add_argument("--depth", type=int, default=config.DEPTH, help="Orderbook depth levels")
     parser.add_argument(
         "--sink", choices=["csv", "sqlite", "both"], default="sqlite", help="Storage engine"
     )
@@ -760,7 +775,9 @@ if __name__ == "__main__":
     run_duration = args.duration
     if args.duration_minutes is not None:
         run_duration = args.duration_minutes * 60
-        print(f"[+] Timed Cloud Mode: {args.duration_minutes}m run ({run_duration}s) | Bypassing IST idle sleep window")
+        print(
+            f"[+] Timed Cloud Mode: {args.duration_minutes}m run ({run_duration}s) | Bypassing IST idle sleep window"
+        )
 
     if args.mode == "options-otm":
         run_options_otm_scanner(
