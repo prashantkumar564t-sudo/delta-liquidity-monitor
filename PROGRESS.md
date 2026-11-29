@@ -31,12 +31,13 @@
    - Verified live execution across consecutive 60s ticks (opts=1008, perps=4, err=0, RSS=37MB, 46GB disk free).
    - Cleaned up Termux crontab: commented out `cosmic_monitor` triggers to prevent duplicate collection.
 
-5. **GitHub Actions 4-Shift Dispatcher (Pure `workflow_dispatch`):**
+5. **GitHub Actions 4-Shift Dispatcher (Extended 5-Hour Shifts, 20h/day):**
    - Configured `.github/workflows/delta_1m_4shift_collector.yml` with hardcoded `schedule: cron` removed to eliminate delayed runs or unwanted cloud overruns.
-   - Wired to pure `workflow_dispatch` accepting `duration_minutes` (default: 12) and `shift_name` inputs, aligning with Google Apps Script time-driven dispatchers.
-   - Enforced 12-minute collection cap + timeout controls to maintain total monthly consumption at **1,440 minutes/month** (safely within the 2,000-minute private free tier).
+   - Wired to pure `workflow_dispatch` accepting `duration_minutes` (default: 300 min / 5 hours) and `shift_name` inputs, aligning with Google Apps Script time-driven dispatchers.
+   - Public repository status verified: provides unlimited GitHub Actions runner minutes.
+   - Configured `timeout-minutes: 350`, providing 300 minutes collection + 50 minutes graceful buffer for Parquet export, `rclone` upload, and Telegram notification (safely under GitHub's 360-min limit).
    - Verified repository secrets: `RCLONE_CONFIG_B64`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-   - Refactored `gas_trigger/Code.gs` matching reference 4-shift pattern (`triggerShift0530Ist`, `triggerShift1130Ist`, `triggerShift1700Ist`, `triggerShift2330Ist`, `setupFourShiftTriggers()`, `testSmokeDispatch()`).
+   - Refactored `gas_trigger/Code.gs` matching reference 4-shift pattern (`triggerShift0530Ist`, `triggerShift1130Ist`, `triggerShift1700Ist`, `triggerShift2330Ist`, `setupFourShiftTriggers()`, `testSmokeDispatch()`) with `DEFAULT_SHIFT_DURATION = "300"`.
    - Pushed to Google Apps Script (`12zGbcCEdWi-wyxKpxNH9bCfC661s_7HRkLepKUU25V_VKXIeMcwHzu_M`) via `clasp push -f`.
    - Successfully verified live end-to-end smoke dispatch (`46290499792`, 2 min): exported Parquet to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` and sent Telegram alert.
 
@@ -52,4 +53,4 @@
 ### System Status: All Production Milestones Complete & Automated
 - **Termux 24/7:** Active in tmux `delta_1m_247` (60s tick loop, opts=1008, perps=4, err=0).
 - **Windows Laptop:** Automatically syncing delta slices to Drive every 6 hours whenever connected to phone hotspot.
-- **GitHub Actions:** Cloud 4-shift backup collector configured and free-tier protected.
+- **GitHub Actions:** Cloud 4-shift collector configured for 20h/day capture (4 × 5h shifts) via Google Apps Script.

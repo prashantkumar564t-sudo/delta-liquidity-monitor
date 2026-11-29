@@ -10,8 +10,10 @@
  *   3. 17:00 IST — Delta Daily Settlement Window (17:00-17:30 IST)
  *   4. 23:30 IST — US Regular Session / High-Beta Evening
  *
- * Budget Cap:
- *   4 shifts x 12 min = 48 min/day -> ~1,440 min/month (well under GitHub free 2,000 min cap).
+ * Budget & Duration:
+ *   4 shifts x 5 hours (300 min) = 20 hours/day cloud collection.
+ *   Repository is PUBLIC (unlimited GitHub Actions minutes).
+ *   Leaves ~1 hour handover/upload buffer before GitHub's 360-minute hard cutoff.
  *
  * Script Properties required (Project Settings -> Script Properties):
  *   - GITHUB_PAT or GITHUB_TOKEN : GitHub Fine-grained PAT with Actions: Read & Write
@@ -22,7 +24,7 @@
 const REPO_OWNER = "prashantkumar564t-sudo";
 const REPO_NAME = "delta-liquidity-monitor";
 const WORKFLOW_FILE = "delta_1m_4shift_collector.yml";
-const DEFAULT_SHIFT_DURATION = "12";
+const DEFAULT_SHIFT_DURATION = "300";
 const DEFAULT_SMOKE_DURATION = "2";
 
 const SHIFT_HANDLERS = [

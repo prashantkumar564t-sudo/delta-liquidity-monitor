@@ -121,7 +121,9 @@ CREATE TABLE IF NOT EXISTS collector_health_1m (
 * **Storage Destination:** Local SQLite WAL (`data/telemetry_1m.db`) synced incrementally to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified/` every 6 hours via Windows Scheduled Task (`Delta_Termux_1m_Parquet_Sync`).
 
 ### B. GitHub Actions Cloud Shifts (Google Apps Script Driven)
-* **Trigger Mechanism:** Pure `workflow_dispatch` (hardcoded GitHub `schedule: cron` completely removed to prevent delays or untracked runner overruns).
+* **Trigger Mechanism:** Pure `workflow_dispatch` (hardcoded GitHub `schedule: cron` completely removed to eliminate delays or untracked runner overruns).
 * **Dispatcher:** Google Apps Script (`POST /repos/prashantkumar564t-sudo/delta-liquidity-monitor/actions/workflows/delta_1m_4shift_collector.yml/dispatches`) passing `shift_name` and `duration_minutes`.
 * **Storage Destination:** `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` (isolated from Termux to prevent filename collisions).
-* **Budget Cap:** 12 minutes per shift = 14 min runner time × 4 shifts/day × 30 days = **1,680 minutes/month** (< 1,800 min/mo free-tier cap). Hard `timeout-minutes: 20`.
+* **Extended Shift Coverage:** 5 hours (300 minutes) per shift × 4 shifts/day = **20 hours/day** of high-reliability cloud collection.
+* **Handover & Timeout Controls:** Hard `timeout-minutes: 350`, giving 300 minutes for 1m unified collection plus a 50-minute graceful window for DuckDB ZSTD-19 Parquet export, `rclone` Drive sync, and Telegram alerts before GitHub's 360-minute hard cutoff.
+* **Repository Quota:** Public repository with unlimited GitHub Actions runner minutes.

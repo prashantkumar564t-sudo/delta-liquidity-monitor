@@ -1,15 +1,15 @@
-name: Delta 1-Minute 4-Shift Collector (Free-Tier Safe)
+name: Delta 1-Minute 4-Shift Collector (5h Extended Shifts)
 
 on:
   workflow_dispatch:
     inputs:
       duration_minutes:
-        description: "Shift duration in minutes (default: 12 min to maintain < 1,800 min/mo free-tier cap; use 2 for smoke test)"
+        description: "Shift duration in minutes (default: 300 min / 5 hours; use 2 for smoke test)"
         required: false
-        default: "12"
+        default: "300"
         type: string
       shift_name:
-        description: "Shift identifier (e.g., 05:30_IST, 11:30_IST, 17:00_IST, 23:30_IST, Asian_Morning, European_Midday, Settlement_Expiry, US_Evening, manual)"
+        description: "Shift identifier (e.g., 05:30_IST, 11:30_IST, 17:00_IST, 23:30_IST, smoke_test, manual)"
         required: false
         default: "manual"
         type: string
@@ -22,7 +22,7 @@ jobs:
   collect-shift:
     name: Delta 1m Shift Collector
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
 
     steps:
       - name: Checkout Repository
@@ -38,7 +38,7 @@ jobs:
 
       - name: Execute 1-Minute Unified Shift
         env:
-          SHIFT_DURATION_MIN: ${{ github.event.inputs.duration_minutes || inputs.duration_minutes || '12' }}
+          SHIFT_DURATION_MIN: ${{ github.event.inputs.duration_minutes || inputs.duration_minutes || '300' }}
           SHIFT_NAME: ${{ github.event.inputs.shift_name || inputs.shift_name || 'manual' }}
         run: |
           DURATION_HOURS=$(python3 -c "print(float('$SHIFT_DURATION_MIN') / 60.0)")
@@ -99,7 +99,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           PARQUET_FILE=$(ls -t exports/*.parquet 2>/dev/null | head -n 1 || echo "")
-          SHIFT_INFO="${{ github.event.inputs.duration_minutes || '12' }} min [${{ github.event.inputs.shift_name || 'manual' }}]"
+          SHIFT_INFO="${{ github.event.inputs.duration_minutes || '300' }} min [${{ github.event.inputs.shift_name || 'manual' }}]"
           uv run python scripts/notify_telegram.py \
             --parquet-file "$PARQUET_FILE" \
             --duration "$SHIFT_INFO" \

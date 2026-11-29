@@ -123,8 +123,10 @@ GitHub Actions `delta_1m_4shift_collector.yml` has no internal `schedule: cron` 
 * **Endpoint:** `POST https://api.github.com/repos/prashantkumar564t-sudo/delta-liquidity-monitor/actions/workflows/delta_1m_4shift_collector.yml/dispatches`
 * **Payload Parameters:**
   - `ref`: `"main"`
-  - `inputs.duration_minutes`: `"12"` (or `"2"` for smoke testing)
+  - `inputs.duration_minutes`: `"300"` (5 hours per shift; or `"2"` for smoke testing)
   - `inputs.shift_name`: `"05:30_IST"`, `"11:30_IST"`, `"17:00_IST"`, `"23:30_IST"`, or `"smoke_test"`
+* **Job Timeout:** `timeout-minutes: 350` (300 min collection + 50 min buffer for DuckDB ZSTD-19 Parquet export, `rclone` upload, and Telegram notification, well within GitHub's 360-min limit).
+* **Coverage & Quota:** 4 shifts × 5 hours = **20 hours/day** cloud coverage on a PUBLIC repository with unlimited Actions runner minutes.
 * **Output Isolation:** Uploads ZSTD-19 Parquet files to `gdrive:00_MASTER_WORKSPACE/02_DATA/Delta_Options/1m_Unified_GHA/` (separate from Termux sync).
 
 ### Daily IST Shifts & Handlers:
