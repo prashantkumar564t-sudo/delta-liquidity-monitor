@@ -1,12 +1,6 @@
 name: Delta 1-Minute 4-Shift Collector (5h Extended Shifts)
 
 on:
-  schedule:
-    # 4 daily IST shifts converted to UTC (fallback if Apps Script triggers fail)
-    - cron: '0 0 * * *'    # 05:30 IST
-    - cron: '0 6 * * *'    # 11:30 IST
-    - cron: '30 11 * * *'  # 17:00 IST
-    - cron: '0 18 * * *'   # 23:30 IST
   workflow_dispatch:
     inputs:
       duration_minutes:
