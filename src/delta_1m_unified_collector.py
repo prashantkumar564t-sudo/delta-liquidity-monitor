@@ -145,8 +145,13 @@ def read_health_db(
     return None, None, None
 
 
-def http_get_json(endpoint: str, timeout: float = 10.0) -> tuple[Any, float]:
-    """Fetch JSON from Delta Exchange India REST API and return (result, rtt_ms)."""
+def http_get_json(
+    endpoint: str,
+    timeout: float = 10.0,
+    max_retries: int = 3,
+    backoff_sec: float = 1.5,
+) -> tuple[Any, float]:
+    """Fetch JSON from Delta Exchange India REST API with fast retries and return (result, rtt_ms)."""
     url = f"{BASE_URL}{endpoint}"
     req = urllib.request.Request(
         url,
@@ -156,15 +161,24 @@ def http_get_json(endpoint: str, timeout: float = 10.0) -> tuple[Any, float]:
         },
         method="GET",
     )
-    t0 = time.perf_counter_ns()
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        rtt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP {resp.status} for {endpoint}")
-        payload = json.loads(resp.read().decode("utf-8"))
-        if not payload.get("success", False):
-            raise RuntimeError(f"Delta API error for {endpoint}: {payload}")
-        return payload.get("result"), rtt_ms
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        t0 = time.perf_counter_ns()
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                rtt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+                if resp.status != 200:
+                    raise RuntimeError(f"HTTP {resp.status} for {endpoint}")
+                payload = json.loads(resp.read().decode("utf-8"))
+                if not payload.get("success", False):
+                    raise RuntimeError(f"Delta API error for {endpoint}: {payload}")
+                return payload.get("result"), rtt_ms
+        except Exception as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                time.sleep(backoff_sec)
+    assert last_exc is not None
+    raise last_exc
 
 
 def parse_expiry_date(symbol: str) -> date | None:
@@ -596,8 +610,8 @@ def run_collector(
     logger = setup_logger()
     conn = init_db(db_path)
     total_duration_sec = duration_hours * 3600.0 if duration_hours > 0 else float("inf")
-    start_mono = time.monotonic()
-    session_start_us = int(time.time() * 1_000_000)
+    start_wall = time.time()
+    session_start_us = int(start_wall * 1_000_000)
     tick_idx = 0
 
     mode_label = (
@@ -615,7 +629,7 @@ def run_collector(
         while True:
             if max_ticks is not None and tick_idx >= max_ticks:
                 break
-            if duration_hours > 0 and (time.monotonic() - start_mono) >= total_duration_sec:
+            if duration_hours > 0 and (time.time() - start_wall) >= total_duration_sec:
                 break
 
             now_utc = datetime.now(UTC)
@@ -737,14 +751,16 @@ def run_collector(
 
             if max_ticks is not None and tick_idx >= max_ticks:
                 break
-            if duration_hours > 0 and (time.monotonic() - start_mono) >= total_duration_sec:
+            if duration_hours > 0 and (time.time() - start_wall) >= total_duration_sec:
                 break
 
-            # Drift-corrected scheduling
-            next_tick_at = start_mono + (tick_idx * interval_sec)
-            sleep_sec = max(0.0, next_tick_at - time.monotonic())
-            if sleep_sec > 0:
-                time.sleep(sleep_sec)
+            # Wall-clock minute-aligned scheduling (resilient to Android Doze suspend)
+            if interval_sec > 0:
+                now_wall = time.time()
+                next_tick_wall = ((now_wall // interval_sec) + 1) * interval_sec
+                sleep_sec = max(0.0, next_tick_wall - now_wall)
+                if sleep_sec > 0:
+                    time.sleep(sleep_sec)
 
     except KeyboardInterrupt:
         logger.info("Collector interrupted by user.")
