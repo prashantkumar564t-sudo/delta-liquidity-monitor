@@ -61,8 +61,7 @@ function triggerGitHubShift(shiftLabel, durationMinutes) {
     ref: "main",
     inputs: {
       duration_minutes: duration,
-      shift_name: label,
-      shift_label: label
+      shift_name: label
     }
   };
 
