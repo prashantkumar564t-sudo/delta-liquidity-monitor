@@ -43,6 +43,16 @@ df -h /data
 ps aux | grep delta_1m
 ```
 
+### Watchdog, Wake-Lock & SIGTERM Diagnostics
+* **Unconditional Wake-Lock (`~/server/start_server.sh`):** The 2-minute cron job (`~/server/start_server.sh`) runs `termux-wake-lock` unconditionally on every invocation (not only on recovery) to prevent Android Doze from stretching `time.sleep()` past `:00s`.
+* **Watchdog Race Guard (`~/server/start_server.sh` & `~/server/scripts/watchdog_delta.sh`):** `start_server.sh` checks both `watchdog_delta.sh` and `delta_1m_unified_collector.py` before killing/recreating `delta_1m_247`, avoiding collisions during `watchdog_delta.sh`'s 5-second restart window.
+* **SIGTERM Logging & DNS Fast-Abort:** On `SIGTERM`, `delta_1m_unified_collector.py` logs exact `IST`/`UTC` timestamps, `tick_idx`, and `last_tick_minute` to `~/server/logs/delta_1m.log` before exiting cleanly. On `socket.gaierror` (`Errno 7`), retries abort immediately (`< 1s`) for that cycle so `:00s` cadence resumes on the next minute.
+* **Inspect Watchdog & Signal Logs:**
+  ```bash
+  tail -n 30 ~/server/logs/watchdog.log
+  grep -n "SIGTERM\|DNS unreachable" ~/server/logs/delta_1m.log | tail -n 20
+  ```
+
 ---
 
 ## 2. Laptop-Driven Incremental Sync to Google Drive

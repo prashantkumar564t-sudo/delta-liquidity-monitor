@@ -20,12 +20,16 @@ import argparse
 import json
 import logging
 import os
+import signal
+import socket
 import sqlite3
 import sys
+import threading
 import time
 import traceback
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, timezone
 from datetime import time as dt_time
 from decimal import Decimal, InvalidOperation
@@ -145,6 +149,42 @@ def read_health_db(
     return None, None, None
 
 
+def is_dns_error(exc: BaseException) -> bool:
+    """Return True if exc or its cause/reason is a socket.gaierror (DNS resolution failure)."""
+    if isinstance(exc, socket.gaierror):
+        return True
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, socket.gaierror):
+        return True
+    return isinstance(exc.__cause__, socket.gaierror)
+
+
+def sleep_until_deadline(
+    deadline_wall: float,
+    should_stop: Callable[[], bool] | None = None,
+    chunk_sec: float = 1.0,
+) -> None:
+    """Sleep in short chunks until wall-clock deadline so Android wakeups snap tightly to :00s."""
+    while True:
+        if should_stop is not None and should_stop():
+            return
+        remaining = deadline_wall - time.time()
+        if remaining <= 0:
+            return
+        time.sleep(min(chunk_sec, remaining))
+
+
+def should_skip_duplicate_minute(
+    now_wall: float,
+    last_tick_minute: int | None,
+    interval_sec: float,
+) -> tuple[bool, int]:
+    """Return (skip, current_minute) to prevent duplicate ticks in the same UTC minute."""
+    current_minute = int(now_wall // 60)
+    if interval_sec >= 60.0 and last_tick_minute is not None and current_minute <= last_tick_minute:
+        return True, current_minute
+    return False, current_minute
+
+
 def http_get_json(
     endpoint: str,
     timeout: float = 10.0,
@@ -175,6 +215,8 @@ def http_get_json(
                 return payload.get("result"), rtt_ms
         except Exception as exc:
             last_exc = exc
+            if is_dns_error(exc):
+                break
             if attempt < max_retries:
                 time.sleep(backoff_sec)
     assert last_exc is not None
@@ -624,17 +666,48 @@ def run_collector(
 
     prev_spots: dict[str, float] = {}
     prev_quotes: dict[str, tuple[float, float]] = {}
+    last_tick_minute: int | None = None
+    stop_signal: dict[str, Any] = {"received": False, "signum": None}
+
+    def _handle_sigterm(signum: int, _frame: Any) -> None:
+        now_utc_s = datetime.now(UTC).isoformat(timespec="seconds")
+        now_ist_s = datetime.now(IST).isoformat(timespec="seconds")
+        logger.warning(
+            f"Received signal {signum} (SIGTERM) | IST={now_ist_s} | UTC={now_utc_s} | "
+            f"tick_idx={tick_idx} | last_tick_minute={last_tick_minute} | shutting down cleanly"
+        )
+        stop_signal["received"] = True
+        stop_signal["signum"] = signum
+
+    prev_sigterm_handler: Any = None
+    if threading.current_thread() is threading.main_thread():
+        prev_sigterm_handler = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, _handle_sigterm)
 
     try:
-        while True:
+        while not stop_signal["received"]:
             if max_ticks is not None and tick_idx >= max_ticks:
                 break
             if duration_hours > 0 and (time.time() - start_wall) >= total_duration_sec:
                 break
 
-            now_utc = datetime.now(UTC)
+            now_wall = time.time()
+            skip_dup, current_minute = should_skip_duplicate_minute(
+                now_wall=now_wall,
+                last_tick_minute=last_tick_minute,
+                interval_sec=interval_sec,
+            )
+            if skip_dup:
+                next_minute_wall = (current_minute + 1) * 60.0
+                sleep_until_deadline(
+                    next_minute_wall,
+                    should_stop=lambda: bool(stop_signal["received"]),
+                )
+                continue
+
+            now_utc = datetime.fromtimestamp(now_wall, tz=UTC)
             now_ist = now_utc.astimezone(IST)
-            ts_us = int(time.time() * 1_000_000)
+            ts_us = int(now_wall * 1_000_000)
             ts_ist = now_ist.strftime("%Y-%m-%d %H:%M:%S")
 
             bat_pct, bat_status, mem_avail = read_health_db(health_db_arg, logger)
@@ -645,6 +718,7 @@ def run_collector(
             )
 
             errors_count = 0
+            dns_unreachable = False
             rtts: list[float] = []
             opt_rows: list[tuple[Any, ...]] = []
             perp_rows: list[tuple[Any, ...]] = []
@@ -667,12 +741,21 @@ def run_collector(
                     prev_quotes = new_quotes
             except Exception as exc:
                 errors_count += 1
-                logger.error(
-                    f"Tick {tick_idx + 1} /v2/tickers failed: {exc}\n{traceback.format_exc()}"
-                )
+                if is_dns_error(exc):
+                    dns_unreachable = True
+                    logger.error(
+                        f"Tick {tick_idx + 1} /v2/tickers DNS unreachable (fast-abort cycle): {exc}"
+                    )
+                else:
+                    logger.error(
+                        f"Tick {tick_idx + 1} /v2/tickers failed: {exc}\n{traceback.format_exc()}"
+                    )
 
             # 2. Capture Perpetual L2 Depth=20 Books
             for sym in PERP_SPECS:
+                if dns_unreachable:
+                    errors_count += 1
+                    continue
                 try:
                     book, b_rtt = http_get_json(f"/v2/l2orderbook/{sym}?depth=20", timeout=10.0)
                     rtts.append(b_rtt)
@@ -682,9 +765,15 @@ def run_collector(
                             perp_rows.append(row)
                 except Exception as exc:
                     errors_count += 1
-                    logger.error(
-                        f"Tick {tick_idx + 1} L2 {sym} failed: {exc}\n{traceback.format_exc()}"
-                    )
+                    if is_dns_error(exc):
+                        dns_unreachable = True
+                        logger.error(
+                            f"Tick {tick_idx + 1} L2 {sym} DNS unreachable (fast-abort cycle): {exc}"
+                        )
+                    else:
+                        logger.error(
+                            f"Tick {tick_idx + 1} L2 {sym} failed: {exc}\n{traceback.format_exc()}"
+                        )
 
             rss_mb = get_process_rss_mb()
             avg_rtt = round(sum(rtts) / len(rtts), 2) if rtts else 0.0
@@ -741,6 +830,7 @@ def run_collector(
                 ),
             )
             conn.commit()
+            last_tick_minute = current_minute
 
             tick_idx += 1
             logger.info(
@@ -749,22 +839,27 @@ def run_collector(
                 f"throttled={throttled} | rtt={avg_rtt:.1f}ms | err={errors_count}"
             )
 
+            if stop_signal["received"]:
+                break
             if max_ticks is not None and tick_idx >= max_ticks:
                 break
             if duration_hours > 0 and (time.time() - start_wall) >= total_duration_sec:
                 break
 
-            # Wall-clock minute-aligned scheduling (resilient to Android Doze suspend)
+            # Wall-clock minute-aligned chunked deadline sleep (resilient to Android Doze suspend)
             if interval_sec > 0:
                 now_wall = time.time()
                 next_tick_wall = ((now_wall // interval_sec) + 1) * interval_sec
-                sleep_sec = max(0.0, next_tick_wall - now_wall)
-                if sleep_sec > 0:
-                    time.sleep(sleep_sec)
+                sleep_until_deadline(
+                    next_tick_wall,
+                    should_stop=lambda: bool(stop_signal["received"]),
+                )
 
     except KeyboardInterrupt:
         logger.info("Collector interrupted by user.")
     finally:
+        if prev_sigterm_handler is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm_handler)
         conn.close()
         logger.info(f"Collector stopped cleanly after {tick_idx} ticks.")
 

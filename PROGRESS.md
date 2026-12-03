@@ -74,3 +74,28 @@
 - **Windows Laptop (Sync):** `Delta_Termux_1m_Parquet_Sync` automatically syncs Termux SQLite to Drive Parquet every 6 hours with local cleanup.
 - **Windows Laptop (Audit):** `DeltaChainMonitor_15m` automatically audits newly uploaded Drive files every 15 minutes with zero disk footprint.
 - **GitHub Actions:** Cloud 4-shift collector configured for 20h/day capture (4 × 5h shifts) via Google Apps Script.
+
+---
+
+## Milestone 2026-12-03: 24/7 Reliability & `:00s` Cadence Hardening (Forensic RCA + Fix)
+
+### 1. Forensic Audit Findings (48h Window)
+- **Data Completeness:** `2,115` health ticks collected out of `2,880` expected (`264` gaps `> 65s`, `~808` missed minutes), plus `4` duplicate minute-bucket rows in `perp_l2_1m`.
+- **Timing Drift:** Only `55.8%` of ticks fired within `±2s` of `:00s` (`p50=1.45s`, `p90=14.16s`, `p99=53.93s`).
+- **Root Causes:**
+  1. Repeated `SIGTERM` (`exit 143`) kills (`29` occurrences in `~18h` in `watchdog.log`) from Android OS/power management while discharging, compounded by `start_server.sh` racing `watchdog_delta.sh`'s 5s restart window.
+  2. Single long `time.sleep()` stretching under Android Doze suspend (`termux-wake-lock` was only called on recovery).
+  3. DNS resolution failures (`socket.gaierror: Errno 7`) after restarts blocking `~107s` across 5 endpoints × 3 retries.
+
+### 2. Minimal-Diff Fixes Applied & Verified
+1. **`src/delta_1m_unified_collector.py` (synced byte-for-byte to Termux `~/server/apps/delta_1m_unified_collector.py`):**
+   - Added chunked deadline sleep (`sleep_until_deadline` in `≤1.0s` chunks) to snap tightly to `:00s`.
+   - Added strict UTC-minute idempotency (`should_skip_duplicate_minute`) to prevent duplicate rows within the same minute bucket.
+   - Added `SIGTERM` signal handler logging exact IST/UTC timestamps and state before clean exit.
+   - Added DNS `socket.gaierror` fast-abort (`is_dns_error`) in `http_get_json` and `run_collector` to skip unreachable network cycles in `< 1s`.
+2. **Termux `~/server/start_server.sh`:**
+   - Executed `termux-wake-lock` unconditionally on every run.
+   - Added `watchdog_delta.sh` check to `delta_1m_247` liveness guard so 2-minute cron does not kill/recreate tmux during the 5s restart window.
+3. **Tests & Live Verification:**
+   - Added `tests/test_delta_1m_unified_collector.py` (4 new tests); `uv run ruff check` passed and `uv run --with pytest pytest` passed (`50 passed, 2 subtests passed`).
+   - Live Termux verification (`14:27:00`, `14:28:00`, `14:29:00 IST`) confirmed exact **`00.00s`** second offset across 3 consecutive ticks (`opts=1129`, `perp=4`, `err=0`).
