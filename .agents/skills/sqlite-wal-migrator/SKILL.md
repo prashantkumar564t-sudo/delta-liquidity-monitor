@@ -12,6 +12,7 @@ All SQLite database connections opened for ingestion or analysis must execute th
 ```python
 import sqlite3
 
+
 def init_db(connection: sqlite3.Connection):
     cursor = connection.cursor()
     cursor.execute("PRAGMA journal_mode = WAL;")

@@ -150,12 +150,54 @@ def read_health_db(
 
 
 def is_dns_error(exc: BaseException) -> bool:
-    """Return True if exc or its cause/reason is a socket.gaierror (DNS resolution failure)."""
-    if isinstance(exc, socket.gaierror):
-        return True
-    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, socket.gaierror):
-        return True
-    return isinstance(exc.__cause__, socket.gaierror)
+    """Return True if exc or its cause/reason is a DNS resolution failure."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, socket.gaierror):
+            return True
+        if isinstance(cur, urllib.error.URLError) and isinstance(cur.reason, socket.gaierror):
+            return True
+        msg = str(cur).lower()
+        if (
+            "no address associated with hostname" in msg
+            or "temporary failure in name resolution" in msg
+            or "name or service not known" in msg
+        ):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def get_last_tick_minute(conn: sqlite3.Connection) -> int | None:
+    """Return the latest recorded UTC minute bucket from collector_health_1m, or None."""
+    row = conn.execute("SELECT MAX(timestamp_us) FROM collector_health_1m").fetchone()
+    if row and row[0] is not None:
+        return int(row[0]) // 60_000_000
+    return None
+
+
+def log_signal_context(
+    logger: logging.Logger,
+    signum: int,
+    tick_idx: int,
+    last_tick_minute: int | None,
+    start_wall: float,
+) -> None:
+    """Log signal metadata (PID, PPID, PGID, uptime, RSS) safely outside the C signal handler."""
+    now_utc_s = datetime.now(UTC).isoformat(timespec="seconds")
+    now_ist_s = datetime.now(IST).isoformat(timespec="seconds")
+    pid = os.getpid()
+    ppid = os.getppid()
+    pgid = os.getpgrp() if hasattr(os, "getpgrp") else None
+    uptime_s = round(max(0.0, time.time() - start_wall), 1)
+    rss_mb = get_process_rss_mb()
+    logger.warning(
+        f"Received signal {signum} (SIGTERM) | IST={now_ist_s} | UTC={now_utc_s} | "
+        f"pid={pid} | ppid={ppid} | pgid={pgid} | uptime_s={uptime_s} | rss={rss_mb:.2f}MB | "
+        f"tick_idx={tick_idx} | last_tick_minute={last_tick_minute} | shutting down cleanly"
+    )
 
 
 def sleep_until_deadline(
@@ -188,10 +230,12 @@ def should_skip_duplicate_minute(
 def http_get_json(
     endpoint: str,
     timeout: float = 10.0,
-    max_retries: int = 3,
+    max_retries: int = 4,
     backoff_sec: float = 1.5,
+    dns_backoffs: tuple[float, ...] = (2.0, 4.0, 8.0),
+    cycle_deadline_mono: float | None = None,
 ) -> tuple[Any, float]:
-    """Fetch JSON from Delta Exchange India REST API with fast retries and return (result, rtt_ms)."""
+    """Fetch JSON from Delta Exchange India REST API with bounded DNS/timeout backoff."""
     url = f"{BASE_URL}{endpoint}"
     req = urllib.request.Request(
         url,
@@ -202,10 +246,17 @@ def http_get_json(
         method="GET",
     )
     last_exc: Exception | None = None
-    for attempt in range(1, max_retries + 1):
+    total_attempts = max(max_retries, len(dns_backoffs) + 1)
+    for attempt in range(1, total_attempts + 1):
+        eff_timeout = timeout
+        if cycle_deadline_mono is not None:
+            rem = cycle_deadline_mono - time.monotonic()
+            if rem <= 1.0:
+                break
+            eff_timeout = min(timeout, rem)
         t0 = time.perf_counter_ns()
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
                 rtt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
                 if resp.status != 200:
                     raise RuntimeError(f"HTTP {resp.status} for {endpoint}")
@@ -216,9 +267,20 @@ def http_get_json(
         except Exception as exc:
             last_exc = exc
             if is_dns_error(exc):
-                break
-            if attempt < max_retries:
-                time.sleep(backoff_sec)
+                if attempt - 1 >= len(dns_backoffs):
+                    break
+                delay = dns_backoffs[attempt - 1]
+            else:
+                if attempt >= max_retries:
+                    break
+                delay = backoff_sec
+            if cycle_deadline_mono is not None:
+                rem = cycle_deadline_mono - time.monotonic()
+                if rem <= 1.0:
+                    break
+                delay = min(delay, max(0.0, rem - 1.0))
+            if delay > 0:
+                time.sleep(delay)
     assert last_exc is not None
     raise last_exc
 
@@ -666,16 +728,10 @@ def run_collector(
 
     prev_spots: dict[str, float] = {}
     prev_quotes: dict[str, tuple[float, float]] = {}
-    last_tick_minute: int | None = None
-    stop_signal: dict[str, Any] = {"received": False, "signum": None}
+    last_tick_minute: int | None = get_last_tick_minute(conn)
+    stop_signal: dict[str, Any] = {"received": False, "signum": None, "logged": False}
 
     def _handle_sigterm(signum: int, _frame: Any) -> None:
-        now_utc_s = datetime.now(UTC).isoformat(timespec="seconds")
-        now_ist_s = datetime.now(IST).isoformat(timespec="seconds")
-        logger.warning(
-            f"Received signal {signum} (SIGTERM) | IST={now_ist_s} | UTC={now_utc_s} | "
-            f"tick_idx={tick_idx} | last_tick_minute={last_tick_minute} | shutting down cleanly"
-        )
         stop_signal["received"] = True
         stop_signal["signum"] = signum
 
@@ -692,6 +748,7 @@ def run_collector(
                 break
 
             now_wall = time.time()
+            tick_mono_start = time.monotonic()
             skip_dup, current_minute = should_skip_duplicate_minute(
                 now_wall=now_wall,
                 last_tick_minute=last_tick_minute,
@@ -723,9 +780,15 @@ def run_collector(
             opt_rows: list[tuple[Any, ...]] = []
             perp_rows: list[tuple[Any, ...]] = []
 
+            cycle_deadline = (tick_mono_start + 45.0) if interval_sec >= 60.0 else None
+
             # 1. Capture Full Options Surface
             try:
-                tickers, t_rtt = http_get_json("/v2/tickers", timeout=12.0)
+                tickers, t_rtt = http_get_json(
+                    "/v2/tickers",
+                    timeout=12.0,
+                    cycle_deadline_mono=cycle_deadline,
+                )
                 rtts.append(t_rtt)
                 if isinstance(tickers, list):
                     opt_rows, new_spots, new_quotes = build_options_rows(
@@ -751,13 +814,26 @@ def run_collector(
                         f"Tick {tick_idx + 1} /v2/tickers failed: {exc}\n{traceback.format_exc()}"
                     )
 
-            # 2. Capture Perpetual L2 Depth=20 Books
+            # 2. Capture Perpetual L2 Depth=20 Books (bounded by per-tick budget for 1m continuity)
             for sym in PERP_SPECS:
                 if dns_unreachable:
                     errors_count += 1
                     continue
+                if interval_sec >= 60.0 and (time.monotonic() - tick_mono_start) > 45.0:
+                    errors_count += 1
+                    logger.warning(
+                        f"Tick {tick_idx + 1} L2 {sym} skipped: tick network budget (>45s) exceeded"
+                    )
+                    continue
                 try:
-                    book, b_rtt = http_get_json(f"/v2/l2orderbook/{sym}?depth=20", timeout=10.0)
+                    book, b_rtt = http_get_json(
+                        f"/v2/l2orderbook/{sym}?depth=20",
+                        timeout=8.0,
+                        max_retries=2,
+                        backoff_sec=0.75,
+                        dns_backoffs=(2.0,),
+                        cycle_deadline_mono=cycle_deadline,
+                    )
                     rtts.append(b_rtt)
                     if isinstance(book, dict):
                         row = build_perp_l2_row(sym, book, b_rtt, ts_us, ts_ist)
@@ -840,6 +916,14 @@ def run_collector(
             )
 
             if stop_signal["received"]:
+                log_signal_context(
+                    logger=logger,
+                    signum=int(stop_signal["signum"] or signal.SIGTERM),
+                    tick_idx=tick_idx,
+                    last_tick_minute=last_tick_minute,
+                    start_wall=start_wall,
+                )
+                stop_signal["logged"] = True
                 break
             if max_ticks is not None and tick_idx >= max_ticks:
                 break
@@ -858,6 +942,15 @@ def run_collector(
     except KeyboardInterrupt:
         logger.info("Collector interrupted by user.")
     finally:
+        if stop_signal["received"] and not stop_signal["logged"]:
+            log_signal_context(
+                logger=logger,
+                signum=int(stop_signal["signum"] or signal.SIGTERM),
+                tick_idx=tick_idx,
+                last_tick_minute=last_tick_minute,
+                start_wall=start_wall,
+            )
+            stop_signal["logged"] = True
         if prev_sigterm_handler is not None:
             signal.signal(signal.SIGTERM, prev_sigterm_handler)
         conn.close()
